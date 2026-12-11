@@ -1,0 +1,543 @@
+//! Перенос строк, выравнивание и разбиение на страницы (ADR-0001 п. 2–4; ТЗ 9; ED-1, ED-2).
+//!
+//! Правила (прототип P-1):
+//! - точки допустимого переноса — UAX #14 (`unicode-linebreak`); неразрывный пробел U+00A0 не
+//!   даёт точки переноса; после мягкого переноса U+00AD перенос разрешён, и тогда в конце строки
+//!   рисуется дефис (его ширина входит в ширину строки);
+//! - перенос жадный (first-fit, как в Word); слово длиннее строки режется по кластерам;
+//! - пробелы в конце строки «висят»: входят в диапазон строки, но не в её ширину;
+//! - выравнивание по ширине распределяет остаток поровну между пробелами U+0020 строки
+//!   (неразрывный пробел не растягивается, как в Word); последняя строка абзаца и строка перед
+//!   принудительным разрывом не растягиваются;
+//! - высота строки = (ascender + descender + lineGap из `hhea`) × кегль × `lineSpacing240`/240,
+//!   по наибольшему шрифту строки; базовая линия — по модели CSS (половина интерлиньяжа сверху);
+//! - интервал перед абзацем не добавляется, если абзац начинается с верха страницы (кроме первой);
+//!   интервал после абзаца у низа страницы просто «съедается».
+//!
+//! Все вычисления — в целых EMU (`i64` внутри, `i32` в API).
+
+use std::time::{Duration, Instant};
+
+use unicode_linebreak::{BreakOpportunity, linebreaks};
+
+use crate::LayoutError;
+use crate::fonts::{FontSet, font_set};
+use crate::shaping::{Cluster, Shaper, StyleKey};
+use crate::types::{
+    Align, LayoutRequest, LayoutResult, LineBox, PageGeometry, PageLayout, ParagraphInput, Timings,
+};
+use crate::units::{Emu, LINE_240, half_pt_to_emu, units_to_emu};
+
+/// Шрифт пустого абзаца (профиль ГОСТ по умолчанию, ТЗ 9: Times New Roman 14).
+const DEFAULT_FAMILY: &str = "Times New Roman";
+const DEFAULT_SIZE_HALF_PT: u16 = 28;
+
+/// Мягкий перенос.
+const SHY: char = '\u{00AD}';
+
+/// Символы принудительного разрыва строки внутри абзаца (ширина 0).
+fn is_forced_break(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r' | '\u{000B}' | '\u{000C}' | '\u{0085}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// «Висящие» пробелы в конце строки.
+fn is_trailing_space(c: char) -> bool {
+    c == ' ' || is_forced_break(c)
+}
+
+/// Начертание, кегль и вертикальные метрики стиля в EMU.
+#[derive(Debug, Clone, Copy)]
+struct Style {
+    key: StyleKey,
+    upm: u16,
+    ascent: i64,
+    descent: i64,
+    natural: i64,
+    /// Ширина дефиса U+002D (для мягкого переноса), единицы шрифта.
+    hyphen_units: i32,
+}
+
+/// Абзац после shaping.
+struct Prepared {
+    text: String,
+    styles: Vec<Style>,
+    clusters: Vec<Cluster>,
+    /// UTF-16 смещение для каждой байтовой позиции-границы символа (`len = text.len() + 1`).
+    utf16_at: Vec<u32>,
+    /// Стиль для пустых строк.
+    default_style: u16,
+}
+
+fn make_style(
+    fonts: &FontSet,
+    family: &str,
+    size_half_pt: u16,
+    bold: bool,
+    italic: bool,
+) -> Result<Style, LayoutError> {
+    let face = fonts.resolve(family, bold, italic).face;
+    let m = fonts
+        .metrics(face)
+        .ok_or_else(|| LayoutError::Font("нет начертания".to_owned()))?;
+    let size_emu = half_pt_to_emu(size_half_pt);
+    let asc = i64::from(m.ascender);
+    let desc = i64::from(m.descender);
+    let gap = i64::from(m.line_gap).max(0);
+    Ok(Style {
+        key: StyleKey { face, size_emu },
+        upm: m.units_per_em,
+        ascent: units_to_emu(asc, size_emu, m.units_per_em),
+        descent: units_to_emu(desc, size_emu, m.units_per_em),
+        natural: units_to_emu(asc + desc + gap, size_emu, m.units_per_em),
+        hyphen_units: fonts.char_advance(face, '-').map_or(0, i32::from),
+    })
+}
+
+fn prepare(
+    fonts: &FontSet,
+    shaper: &mut Shaper<'_>,
+    p: &ParagraphInput,
+) -> Result<Prepared, LayoutError> {
+    let mut text = String::new();
+    let mut styles: Vec<Style> = Vec::new();
+    let mut clusters = Vec::new();
+    for run in &p.runs {
+        let style = make_style(
+            fonts,
+            &run.font_family,
+            run.size_half_pt,
+            run.bold,
+            run.italic,
+        )?;
+        let idx = match styles.iter().position(|s| s.key == style.key) {
+            Some(i) => i,
+            None => {
+                styles.push(style);
+                styles.len() - 1
+            }
+        };
+        let idx = u16::try_from(idx).map_err(|_| {
+            LayoutError::InvalidArgument("слишком много стилей в абзаце".to_owned())
+        })?;
+        let base = u32::try_from(text.len())
+            .map_err(|_| LayoutError::InvalidArgument("слишком длинный абзац".to_owned()))?;
+        shaper.shape(style.key.face, idx, &run.text, base, &mut clusters)?;
+        text.push_str(&run.text);
+    }
+    let default_style = if styles.is_empty() {
+        styles.push(make_style(
+            fonts,
+            DEFAULT_FAMILY,
+            DEFAULT_SIZE_HALF_PT,
+            false,
+            false,
+        )?);
+        0
+    } else {
+        // Первый стиль абзаца (стиль первого непустого или единственного фрагмента).
+        clusters.first().map_or(0, |c| c.style)
+    };
+    for c in &mut clusters {
+        if is_forced_break(c.ch) || c.ch == SHY {
+            c.units = 0;
+        }
+    }
+
+    let mut utf16_at = vec![0u32; text.len() + 1];
+    let mut u = 0u32;
+    for (b, ch) in text.char_indices() {
+        if let Some(slot) = utf16_at.get_mut(b) {
+            *slot = u;
+        }
+        u += ch.len_utf16() as u32;
+    }
+    if let Some(last) = utf16_at.last_mut() {
+        *last = u;
+    }
+
+    Ok(Prepared {
+        text,
+        styles,
+        clusters,
+        utf16_at,
+        default_style,
+    })
+}
+
+/// Накопитель ширины: сумма единиц шрифта по отрезкам одного стиля, деление один раз на отрезок.
+#[derive(Debug, Clone, Copy, Default)]
+struct Acc {
+    closed: i64,
+    open: Option<(u16, i64)>,
+}
+
+impl Acc {
+    fn push(&mut self, styles: &[Style], style: u16, units: i64) {
+        match self.open {
+            Some((s, u)) if s == style => self.open = Some((s, u + units)),
+            Some(prev) => {
+                self.closed += Self::emu(styles, prev);
+                self.open = Some((style, units));
+            }
+            None => self.open = Some((style, units)),
+        }
+    }
+
+    fn emu(styles: &[Style], (style, units): (u16, i64)) -> i64 {
+        styles
+            .get(usize::from(style))
+            .map_or(0, |s| units_to_emu(units, s.key.size_emu, s.upm))
+    }
+
+    fn width(&self, styles: &[Style]) -> i64 {
+        self.closed + self.open.map_or(0, |o| Self::emu(styles, o))
+    }
+}
+
+/// Строка абзаца в индексах кластеров.
+#[derive(Debug, Clone, Copy)]
+struct RawLine {
+    start: usize,
+    /// Конец без висячих пробелов.
+    body_end: usize,
+    end: usize,
+    /// Ширина без висячих пробелов, с дефисом мягкого переноса.
+    width: i64,
+    /// Последняя строка абзаца или строка перед принудительным разрывом.
+    last: bool,
+    first: bool,
+}
+
+struct LineBuilder {
+    start: usize,
+    acc: Acc,
+    body: Acc,
+    body_end: usize,
+    end: usize,
+    empty: bool,
+}
+
+impl LineBuilder {
+    fn new(start: usize) -> Self {
+        Self {
+            start,
+            acc: Acc::default(),
+            body: Acc::default(),
+            body_end: start,
+            end: start,
+            empty: true,
+        }
+    }
+}
+
+fn push_range(acc: &mut Acc, styles: &[Style], clusters: &[Cluster], from: usize, to: usize) {
+    for c in clusters.get(from..to).unwrap_or(&[]) {
+        acc.push(styles, c.style, i64::from(c.units));
+    }
+}
+
+/// Перенос строк абзаца (жадный, first-fit).
+fn break_lines(p: &Prepared, first_avail: i64, avail: i64) -> Vec<RawLine> {
+    let clusters = &p.clusters;
+    let styles = &p.styles;
+    // Точки переноса в индексах кластеров: (конец куска, принудительный).
+    let mut pieces: Vec<(usize, bool)> = Vec::new();
+    for (byte, opp) in linebreaks(&p.text) {
+        let Ok(byte) = u32::try_from(byte) else {
+            continue;
+        };
+        let idx = if byte as usize >= p.text.len() {
+            clusters.len()
+        } else {
+            match clusters.binary_search_by_key(&byte, |c| c.byte) {
+                Ok(i) => i,
+                Err(_) => continue, // внутри кластера переносить нельзя
+            }
+        };
+        let forced = opp == BreakOpportunity::Mandatory && idx < clusters.len();
+        match pieces.last_mut() {
+            Some(last) if last.0 == idx => last.1 |= forced,
+            _ => pieces.push((idx, forced)),
+        }
+    }
+
+    let mut lines = Vec::new();
+    let mut lb = LineBuilder::new(0);
+    let finish = |lb: &LineBuilder, last: bool, lines: &mut Vec<RawLine>| {
+        lines.push(RawLine {
+            start: lb.start,
+            body_end: lb.body_end,
+            end: lb.end,
+            width: lb.body.width(styles),
+            last,
+            first: lines.is_empty(),
+        });
+    };
+    let mut s = 0usize;
+    for &(e, forced) in &pieces {
+        // Кусок [s, e): тело [s, b) и висячие пробелы [b, e).
+        let mut b = e;
+        while b > s && clusters.get(b - 1).is_some_and(|c| is_trailing_space(c.ch)) {
+            b -= 1;
+        }
+        let shy_style = if b > s {
+            clusters.get(b - 1).filter(|c| c.ch == SHY).map(|c| c.style)
+        } else {
+            None
+        };
+        loop {
+            let limit = if lines.is_empty() { first_avail } else { avail };
+            let mut body = lb.acc;
+            push_range(&mut body, styles, clusters, s, b);
+            if let Some(st) = shy_style {
+                let hy = styles.get(usize::from(st)).map_or(0, |x| x.hyphen_units);
+                body.push(styles, st, i64::from(hy));
+            }
+            if body.width(styles) <= limit {
+                lb.body = body;
+                push_range(&mut lb.acc, styles, clusters, s, e);
+                lb.body_end = b;
+                lb.end = e;
+                lb.empty = false;
+                break;
+            }
+            if !lb.empty {
+                finish(&lb, false, &mut lines);
+                lb = LineBuilder::new(s);
+                continue;
+            }
+            // Слово длиннее строки: режем по кластерам, в строке минимум один кластер.
+            let mut k = s;
+            let mut acc = lb.acc;
+            while k < b {
+                let mut t = acc;
+                if let Some(c) = clusters.get(k) {
+                    t.push(styles, c.style, i64::from(c.units));
+                }
+                if t.width(styles) > limit && k > s {
+                    break;
+                }
+                acc = t;
+                k += 1;
+            }
+            if k >= b && shy_style.is_some() && b > s + 1 {
+                // Тело влезло только без дефиса мягкого переноса: переносим последний кластер,
+                // чтобы строка не оказалась шире поля, если на ней и закончится.
+                k = b - 1;
+                acc = lb.acc;
+                push_range(&mut acc, styles, clusters, s, k);
+            }
+            lb.acc = acc;
+            lb.body = acc;
+            lb.body_end = k;
+            lb.end = k;
+            lb.empty = false;
+            if k >= b {
+                // Остались только висячие пробелы — они входят в эту строку.
+                push_range(&mut lb.acc, styles, clusters, b, e);
+                lb.end = e;
+                break;
+            }
+            finish(&lb, false, &mut lines);
+            lb = LineBuilder::new(k);
+            s = k;
+        }
+        s = e;
+        if forced {
+            finish(&lb, true, &mut lines);
+            lb = LineBuilder::new(e);
+        }
+    }
+    if !lb.empty || lines.is_empty() {
+        finish(&lb, true, &mut lines);
+    } else if let Some(last) = lines.last_mut() {
+        last.last = true;
+    }
+    lines
+}
+
+/// Вертикальные метрики строки: (высота, смещение базовой линии от верха строки).
+fn line_metrics(p: &Prepared, line: &RawLine, spacing240: u16) -> (i64, i64) {
+    let mut ascent = 0i64;
+    let mut descent = 0i64;
+    let mut natural = 0i64;
+    let mut add = |style: u16| {
+        if let Some(s) = p.styles.get(usize::from(style)) {
+            ascent = ascent.max(s.ascent);
+            descent = descent.max(s.descent);
+            natural = natural.max(s.natural);
+        }
+    };
+    let range = p.clusters.get(line.start..line.end).unwrap_or(&[]);
+    if range.is_empty() {
+        add(p
+            .clusters
+            .get(line.start)
+            .or_else(|| p.clusters.last())
+            .map_or(p.default_style, |c| c.style));
+    }
+    for c in range {
+        add(c.style);
+    }
+    let height = natural * i64::from(spacing240) / LINE_240;
+    let baseline = (height - ascent - descent).div_euclid(2) + ascent;
+    (height, baseline)
+}
+
+fn to_emu(v: i64) -> Result<Emu, LayoutError> {
+    Emu::try_from(v).map_err(|_| LayoutError::Internal("координата вне диапазона i32".to_owned()))
+}
+
+/// Раскладывает абзацы по страницам.
+struct Pager<'a> {
+    geom: &'a PageGeometry,
+    pages: Vec<PageLayout>,
+    lines: Vec<LineBox>,
+    y: i64,
+}
+
+impl<'a> Pager<'a> {
+    fn new(geom: &'a PageGeometry) -> Self {
+        Self {
+            geom,
+            pages: Vec::new(),
+            lines: Vec::new(),
+            y: i64::from(geom.margin_top_emu),
+        }
+    }
+
+    fn top(&self) -> i64 {
+        i64::from(self.geom.margin_top_emu)
+    }
+
+    fn bottom(&self) -> i64 {
+        i64::from(self.geom.height_emu) - i64::from(self.geom.margin_bottom_emu)
+    }
+
+    fn new_page(&mut self) -> Result<(), LayoutError> {
+        let index = u32::try_from(self.pages.len())
+            .map_err(|_| LayoutError::Internal("слишком много страниц".to_owned()))?;
+        self.pages.push(PageLayout {
+            index,
+            lines: std::mem::take(&mut self.lines),
+        });
+        self.y = self.top();
+        Ok(())
+    }
+
+    fn place(
+        &mut self,
+        para: &ParagraphInput,
+        p: &Prepared,
+        raw: &[RawLine],
+    ) -> Result<(), LayoutError> {
+        let at_top = self.y == self.top() && self.lines.is_empty();
+        if !(at_top && !self.pages.is_empty()) {
+            self.y += i64::from(para.space_before_emu);
+        }
+        let content_w = i64::from(self.geom.content_width());
+        let margin_left = i64::from(self.geom.margin_left_emu);
+        let indent = i64::from(para.first_line_indent_emu);
+        for line in raw {
+            let (height, baseline) = line_metrics(p, line, para.line_spacing240);
+            if self.y + height > self.bottom() && !self.lines.is_empty() {
+                self.new_page()?;
+            }
+            let (left, avail) = if line.first {
+                (margin_left + indent, content_w - indent)
+            } else {
+                (margin_left, content_w)
+            };
+            let mut width = line.width;
+            let mut extra = 0i64;
+            let free = (avail - width).max(0);
+            let x = match para.align {
+                Align::Left => left,
+                Align::Center => left + free.div_euclid(2),
+                Align::Right => left + free,
+                Align::Justify => {
+                    if !line.last && free > 0 {
+                        let spaces = p
+                            .clusters
+                            .get(line.start..line.body_end)
+                            .unwrap_or(&[])
+                            .iter()
+                            .filter(|c| c.ch == ' ')
+                            .count() as i64;
+                        if spaces > 0 {
+                            extra = free / spaces;
+                            width += extra * spaces;
+                        }
+                    }
+                    left
+                }
+            };
+            let byte_at = |i: usize| p.clusters.get(i).map_or(p.text.len(), |c| c.byte as usize);
+            let u16_at = |i: usize| p.utf16_at.get(byte_at(i)).copied().unwrap_or(0);
+            self.lines.push(LineBox {
+                paragraph_id: para.id.clone(),
+                start: u16_at(line.start),
+                end: u16_at(line.end),
+                x_emu: to_emu(x)?,
+                baseline_emu: to_emu(self.y + baseline)?,
+                width_emu: to_emu(width)?,
+                height_emu: to_emu(height)?,
+                extra_word_spacing_emu: to_emu(extra)?,
+            });
+            self.y += height;
+        }
+        self.y += i64::from(para.space_after_emu);
+        if self.y > self.bottom() {
+            // Интервал после абзаца у низа страницы «съедается».
+            self.y = self.bottom();
+        }
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<Vec<PageLayout>, LayoutError> {
+        if !self.lines.is_empty() || self.pages.is_empty() {
+            self.new_page()?;
+        }
+        Ok(self.pages)
+    }
+}
+
+fn micros(d: Duration) -> u32 {
+    u32::try_from(d.as_micros()).unwrap_or(u32::MAX)
+}
+
+/// Полная раскладка документа (ADR-0001, вариант C).
+pub fn layout(req: &LayoutRequest) -> Result<LayoutResult, LayoutError> {
+    let t0 = Instant::now();
+    req.validate()?;
+    let fonts = font_set()?;
+    let mut shaper = Shaper::new(fonts);
+    let mut shaping = Duration::ZERO;
+    let mut breaking = Duration::ZERO;
+    let mut pager = Pager::new(&req.geometry);
+    let content_w = i64::from(req.geometry.content_width());
+    for para in &req.paragraphs {
+        let ts = Instant::now();
+        let prepared = prepare(fonts, &mut shaper, para)?;
+        let tb = Instant::now();
+        shaping += tb - ts;
+        let indent = i64::from(para.first_line_indent_emu);
+        let raw = break_lines(&prepared, content_w - indent, content_w);
+        pager.place(para, &prepared, &raw)?;
+        breaking += tb.elapsed();
+    }
+    let pages = pager.finish()?;
+    Ok(LayoutResult {
+        engine_version: format!("rdk-layout {}", crate::VERSION),
+        font_set_hash: fonts.hash().to_owned(),
+        pages,
+        timings: Timings {
+            shaping_us: micros(shaping),
+            breaking_us: micros(breaking),
+            total_us: micros(t0.elapsed()),
+        },
+    })
+}

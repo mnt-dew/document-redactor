@@ -1,7 +1,7 @@
 # Рабочее пространство ядра «Редакции» (ТЗ 4.2, 4.4; план этапа 0, S0-01).
 [workspace]
 resolver = "3"
-members = ["crates/*", "src-tauri"]
+members = ["crates/*", "src-tauri", "tools/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -19,6 +19,8 @@ thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
+# SHA-256 файлов шрифтов (fontSetHash, ADR-0002 п. 5). Та же версия уже есть в дереве через tauri-codegen.
+sha2 = { version = "=0.11.3", default-features = false }
 
 # Общие правила линтеров для всех crates (ТЗ 4.2: forbid(unsafe_code); без unwrap()/expect()
 # вне тестов). Исключения для тестов — в clippy.toml.
