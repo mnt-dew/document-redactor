@@ -1,0 +1,41 @@
+/* Темы интерфейса на CSS-переменных (ТЗ 10: светлая и тёмная). */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-bg: #f3f3f3;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f8f8f8;
+  --color-border: #d6d6d6;
+  --color-text: #1f1f1f;
+  --color-text-muted: #616161;
+  --color-accent: #1f5fa8;
+  --color-accent-text: #ffffff;
+  --color-desk: #e6e6e6;
+  --color-page: #ffffff;
+  --color-page-text: #000000;
+  --color-page-shadow: rgb(0 0 0 / 0.18);
+  --color-status-bg: #1f5fa8;
+  --color-status-text: #ffffff;
+
+  --font-ui: "Segoe UI", "PT Sans", "Noto Sans", "Liberation Sans", system-ui, sans-serif;
+  --font-size-ui: 14px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #1e1e1e;
+  --color-surface: #252526;
+  --color-surface-alt: #2d2d30;
+  --color-border: #3e3e42;
+  --color-text: #e6e6e6;
+  --color-text-muted: #a0a0a0;
+  --color-accent: #4a9eff;
+  --color-accent-text: #0b0b0b;
+  --color-desk: #161616;
+  /* Страница документа остаётся белой: так документ выглядит при печати. */
+  --color-page: #ffffff;
+  --color-page-text: #000000;
+  --color-page-shadow: rgb(0 0 0 / 0.6);
+  --color-status-bg: #2d2d30;
+  --color-status-text: #e6e6e6;
+}

@@ -1,0 +1,7 @@
+# Настройки pnpm (ADR-0004 п. 2): точные версии, строгие engines,
+# install-скрипты пакетов запрещены, кроме явного списка.
+saveExact: true
+engineStrict: true
+onlyBuiltDependencies: []
+# Единый синтаксис переменных окружения в scripts на Windows и Linux (скрипт tauri).
+shellEmulator: true

@@ -1,0 +1,12 @@
+[package]
+name = "rdk-io-pdf"
+description = "импорт текстового PDF и экспорт в PDF"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,5 @@
+# Точная версия stable (ТЗ 4.2 «Цепочка поставок», ADR-0004 п. 2).
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

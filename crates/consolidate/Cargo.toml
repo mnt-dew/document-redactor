@@ -1,0 +1,12 @@
+[package]
+name = "rdk-consolidate"
+description = "сводная редакция и редакция «на дату»"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -7,3 +7,29 @@ node_modules/
 dist/
 *.log
 .claude/settings.local.json
+
+# Tauri: сгенерированные схемы и артефакты сборки
+src-tauri/gen/schemas/
+
+# Покрытие, кэши инструментов
+coverage/
+.eslintcache
+*.tsbuildinfo
+.vite/
+
+# Снимки insta, ожидающие проверки
+*.pending-snap
+*.snap.new
+
+# ОС и редакторы
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+
+# Секреты и ключи подписи — никогда не коммитить
+.env*
+*.pem
+*.pfx
+*.p12
+*.key

@@ -1,0 +1,12 @@
+[package]
+name = "rdk-ai"
+description = "необязательный ИИ-помощник — единственный модуль с сетевым доступом"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
