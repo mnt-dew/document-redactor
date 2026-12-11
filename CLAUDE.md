@@ -19,4 +19,18 @@ Tauri 2. Ядро на Rust (`crates/*`, `#![forbid(unsafe_code)]`) — вся �
 - `docs/client-samples/` содержит персональные данные — не коммитить, в тесты только обезличенное.
 
 ## Команды
-Появятся на этапе 0 (сборка, тесты, линтеры).
+Разработка — на Windows (окружение и версии — `docs/STATUS.md`).
+
+Из `ui/`:
+- `pnpm install --frozen-lockfile`
+- `pnpm tauri dev` — запуск приложения
+- `pnpm tauri build --no-bundle` — сборка без установщика
+- `pnpm lint`, `pnpm typecheck`, `pnpm test`
+
+Из корня:
+- `cargo fmt --all --check`
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`
+- `cargo test --workspace --locked`
+- Замер K4: `cargo run --release -p rdk-layout --features corpus --example k4 -- 30`
+
+Релиз — только через `pnpm tauri build`: обычный `cargo build --release` намеренно падает (`compile_error`).
