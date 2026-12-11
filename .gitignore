@@ -1,0 +1,9 @@
+# Документы заказчика с персональными данными — не коммитить
+docs/client-samples/
+
+# Сборка и зависимости
+target/
+node_modules/
+dist/
+*.log
+.claude/settings.local.json
