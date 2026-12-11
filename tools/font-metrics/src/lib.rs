@@ -204,6 +204,36 @@ pub fn license_info(data: &[u8]) -> Result<(String, String, String), MetricsErro
     ))
 }
 
+/// Права встраивания из `OS/2.fsType` (OpenType spec): значение и расшифровка.
+pub fn embedding_info(data: &[u8]) -> Result<(u16, String), MetricsError> {
+    let face = ttf_parser::Face::parse(data, 0).map_err(|e| MetricsError::Parse {
+        path: String::new(),
+        reason: e.to_string(),
+    })?;
+    let fs_type = face
+        .raw_face()
+        .table(ttf_parser::Tag::from_bytes(b"OS/2"))
+        .and_then(|t| t.get(8..10))
+        .map_or(0, |b| u16::from_be_bytes([b[0], b[1]]));
+    let mut parts = vec![
+        match fs_type & 0x000F {
+            0 => "Installable (без ограничений)",
+            2 => "Restricted License (встраивание запрещено)",
+            4 => "Preview & Print (документ со шрифтом — только просмотр и печать)",
+            8 => "Editable (документ со шрифтом можно редактировать)",
+            _ => "нестандартное значение",
+        }
+        .to_owned(),
+    ];
+    if fs_type & 0x0100 != 0 {
+        parts.push("No subsetting".to_owned());
+    }
+    if fs_type & 0x0200 != 0 {
+        parts.push("Bitmap embedding only".to_owned());
+    }
+    Ok((fs_type, parts.join("; ")))
+}
+
 /// Строит таблицу ширин для набора символов.
 pub fn width_table(
     family: &str,

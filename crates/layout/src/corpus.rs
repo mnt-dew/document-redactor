@@ -7,7 +7,7 @@
 //! Генератор детерминирован: одинаковые параметры дают одинаковый документ на любой ОС.
 //! Персональных данных нет: все названия и реквизиты вымышлены.
 
-use crate::types::{Align, LayoutRequest, PageGeometry, ParagraphInput, RunInput};
+use crate::types::{Align, LayoutCompat, LayoutRequest, PageGeometry, ParagraphInput, RunInput};
 use crate::units::{EMU_PER_PT, mm_tenths};
 
 /// Число разделов, при котором договор занимает не меньше 100 страниц (проверяется тестом).
@@ -329,5 +329,6 @@ pub fn synthetic_contract(sections: usize, seed: u64) -> LayoutRequest {
     LayoutRequest {
         geometry: PageGeometry::gost_a4(),
         paragraphs,
+        compat: LayoutCompat::default(),
     }
 }

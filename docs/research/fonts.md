@@ -43,7 +43,26 @@ cargo test -p rdk-tool-font-metrics
 - Символов U+2009, U+2010, U+202F, U+2032, U+2033 в PT Astra Serif нет (в Times New Roman есть). Для них при раскладке нужна подстановка (U+2010 → U+002D; тонкие пробелы → ширина эталона) — вопрос этапа 2.
 - Сверка файлов из пакета Astra с архивом на сайте ParaType не проводилась (нужна учётная запись); версия в `name` одинаковая — 1.003.
 
+## Права встраивания (OS/2 fsType) и последствия для IO-7, IO-8
+
+| Файл | fsType | Значение |
+|---|---:|---|
+| PTAstraSerif-Regular.ttf, PTAstraSerif-Italic.ttf | 0x0004 | Preview & Print: документ со встроенным шрифтом можно только просматривать и печатать |
+| PTAstraSerif-Bold.ttf, PTAstraSerif-BoldItalic.ttf | 0x0000 | Installable: без ограничений |
+| Liberation Sans, Liberation Mono, Liberation Serif (все начертания) | 0x0000 | Installable |
+
+Флаги «No subsetting» и «Bitmap only» не выставлены, то есть встраивание подмножеством не запрещено. Юридически действует лицензия OFL 1.1: она прямо разрешает встраивать шрифт в документы. `fsType` — технический флаг, который учитывают программы.
+
+- **IO-8 (PDF, печать).** Встраивать в PDF подмножество шрифта (S0-24) можно: PDF — документ «для просмотра и печати», это ровно то, что разрешает уровень Preview & Print. Acrobat и другие программы, которые учитывают `fsType`, откроют такой PDF без ограничений. Для PDF/A ограничений тоже нет: значение 4 допускает встраивание.
+- **IO-7 (DOCX).** По ADR-0002 п. 4 в .docx остаётся имя «Times New Roman», шрифты в файл не встраиваются, поэтому `fsType` на экспорт не влияет. Если когда-нибудь понадобится встраивать шрифты в DOCX (`w:embedTrueTypeFonts`), Word увидит у PT Astra Serif Regular и Italic значение 4 и откроет документ **только для чтения** на компьютере, где шрифт не установлен. Поэтому PT Astra Serif в DOCX не встраивать. Изменить `fsType` OFL позволяет только с переименованием шрифта (зарезервированное имя «PT Astra Serif»).
+- Для S0-24: при встраивании нужно сохранить исходное значение `fsType` в подмножестве шрифта, а не обнулять его.
+
+## Подлинность источника PT Astra Serif
+
+- SHA-256 пакета совпадает с индексом `Packages.gz`, а SHA-256 `Packages.gz` (`615cefc8…995ec6`) — с файлом `Release` репозитория Astra 1.7 (от 11.06.2021).
+- **Подпись `Release.gpg` не проверена.** Ключ подписи — `7A7A24A559D1F7A9C9FA1F9A7DB1E284F89C2962`, на публичных серверах ключей его нет (keyserver.ubuntu.com и keys.openpgp.org отвечают 404), файла `InRelease` нет. Проверку можно закончить с ключом из установленной Astra Linux (`/etc/apt/trusted.gpg.d` или пакет `astra-archive-keyring`), например у IT-службы заказчика.
 ## Данные (вывод утилиты)
+
 <!-- Сгенерировано: cargo run -p rdk-tool-font-metrics -- compare … -->
 
 ### Сводка (рабочий набор: 175 символов)
@@ -165,3 +184,24 @@ cargo test -p rdk-tool-font-metrics
 | LiberationSerif | Digitized data copyright (c) 2010 Google Corporation. Copyright (c) 2012 Red Hat, Inc. | Licensed under the SIL Open Font License, Version 1.1 | http://scripts.sil.org/OFL |
 | LiberationSans | Digitized data copyright (c) 2010 Google Corporation.  Copyright (c) 2012 Red Hat, Inc. | Licensed under the SIL Open Font License, Version 1.1 | http://scripts.sil.org/OFL |
 | LiberationMono | Digitized data copyright (c) 2010 Google Corporation. Copyright (c) 2012 Red Hat, Inc. | Licensed under the SIL Open Font License, Version 1.1 | http://scripts.sil.org/OFL |
+
+### Права встраивания (OS/2 fsType)
+
+| Файл | fsType | Значение |
+|---|---:|---|
+| PTAstraSerif-Regular.ttf | 0x0004 | Preview & Print (документ со шрифтом — только просмотр и печать) |
+| PTAstraSerif-Bold.ttf | 0x0000 | Installable (без ограничений) |
+| PTAstraSerif-Italic.ttf | 0x0004 | Preview & Print (документ со шрифтом — только просмотр и печать) |
+| PTAstraSerif-BoldItalic.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationSerif-Regular.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationSerif-Bold.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationSerif-Italic.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationSerif-BoldItalic.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationSans-Regular.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationSans-Bold.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationSans-Italic.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationSans-BoldItalic.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationMono-Regular.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationMono-Bold.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationMono-Italic.ttf | 0x0000 | Installable (без ограничений) |
+| LiberationMono-BoldItalic.ttf | 0x0000 | Installable (без ограничений) |

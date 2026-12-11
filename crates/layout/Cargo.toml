@@ -19,11 +19,21 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
+[features]
+# Синтетический корпус для снимков и замеров (ADR-0001); в поставку не входит.
+corpus = []
+
 [dev-dependencies]
+# Интеграционным тестам нужен корпус: включаем фичу для самого crate только в тестах.
+rdk-layout = { path = ".", features = ["corpus"] }
 # Снимки раскладки (K2): одинаковы на Windows и Linux.
 insta = { version = "=1.49.0", default-features = false }
 # Свойства: строки не шире поля, текст восстанавливается без потерь (S0-21).
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+
+[[example]]
+name = "k4"
+required-features = ["corpus"]
 
 [lints]
 workspace = true

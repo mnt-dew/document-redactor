@@ -117,14 +117,23 @@ export interface ParagraphInput {
   spaceBeforeEmu: Emu; spaceAfterEmu: Emu;
 }
 
-export interface LayoutRequest { geometry: PageGeometry; paragraphs: ParagraphInput[] }
+export interface LayoutCompat {           // аналоги w:compat (OOXML); по умолчанию — как Word без флагов
+  doNotExpandShiftReturn: boolean;        // w:doNotExpandShiftReturn: не растягивать строку перед Shift+Enter
+}
+
+export interface LayoutRequest {
+  geometry: PageGeometry;
+  paragraphs: ParagraphInput[];
+  compat?: LayoutCompat;                  // по умолчанию все флаги false
+}
 
 export interface LineBox {
   paragraphId: string;
   start: number; end: number;             // смещения в тексте абзаца, UTF-16 code units
-  xEmu: Emu; baselineEmu: Emu;            // от левого верхнего угла страницы
+  xEmu: Emu; topEmu: Emu; baselineEmu: Emu; // от левого верхнего угла страницы
   widthEmu: Emu; heightEmu: Emu;
-  extraWordSpacingEmu: Emu;               // добавка на каждый пробел (выравнивание по ширине)
+  extraWordSpacingEmu: Emu;               // добавка на каждый пробел U+0020 (выравнивание по ширине)
+  hyphen: boolean;                        // разрыв на мягком переносе: в конце строки рисуется «-»
 }
 
 export interface PageLayout { index: number; lines: LineBox[] }
@@ -245,7 +254,8 @@ protoExportPdf(sessionId: string): Promise<{ fileName: string }> // файл п�
 - Сделать:
   - `scripts/bundle-windows.ps1`;
   - NSIS с `installMode: both`, MSI;
-  - WebView2 через bootstrapper.
+  - WebView2 через bootstrapper;
+  - тексты лицензий шрифтов (`assets/fonts/OFL-*.txt`, `LICENSES.md`) — в ресурсы пакета; окно «О программе» с перечнем шрифтов и лицензий (OFL 1.1 требует прикладывать уведомление о правах и текст лицензии).
 - Приёмка: установка NSIS «для текущего пользователя» на Windows 10 и 11 проходит без запроса прав администратора, приложение запускается и удаляется. MSI ставится администратором.
 
 **S0-10. Пакеты Linux: .deb (Astra) и .rpm (РЕД ОС, Альт).** ТЗ 4.1, 4.2, RISK-2. ADR-0004 п. 5.
@@ -253,7 +263,8 @@ protoExportPdf(sessionId: string): Promise<{ fileName: string }> // файл п�
 - Сделать:
   - `scripts/bundle-linux.sh <astra|redos|alt>`;
   - конфигурации `src-tauri/tauri.<distro>.conf.json` с правильными именами зависимостей (WebKitGTK 4.1, GTK 3);
-  - сборка в контейнере или на ВМ с базовой glibc целевого дистрибутива.
+  - сборка в контейнере или на ВМ с базовой glibc целевого дистрибутива;
+  - тексты лицензий шрифтов (`assets/fonts/OFL-*.txt`, `LICENSES.md`) — в ресурсы пакета (`/usr/share/doc/…` или каталог ресурсов приложения); окно «О программе» — общее с S0-09.
 - Приёмка: три пакета собираются. `dpkg -I` / `rpm -qpR` показывают корректные зависимости. Пакет ставится штатным менеджером (`apt`/`dnf`/`apt-get`) на чистую ВМ и подтягивает зависимости.
 
 **S0-11. E2E-смоук.** ТЗ 4.2 («Тесты»: WebDriver `tauri-driver`), ТЗ 11.
@@ -323,7 +334,8 @@ protoExportPdf(sessionId: string): Promise<{ fileName: string }> // файл п�
   - команда `protoLayoutOpen`;
   - отрисовка страниц и строк из `LayoutResult` (`@font-face` из `assets/fonts`, `white-space: pre`, построчный `word-spacing`);
   - режим самопроверки: сравнение `getClientRects()` строк с `LayoutResult`, отчёт о расхождениях в JSON;
-  - масштаб 50–200 %.
+  - масштаб 50–200 %;
+  - сверка высоты строки с Word (для чек-листа K5): одинарный интервал = (ascender + descender + lineGap из `hhea`) × кегль, для Times New Roman 14 пт — 16,1 пт; сравнить с тем же абзацем в Word при 1,0 / 1,15 / 1,5 (Windows), расхождения записать в `docs/research/layout-p1.md`.
 - Приёмка: на Windows (WebView2) самопроверка даёт 0 расхождений сверх допуска K1, масштаб не меняет переносы (K6).
 
 **S0-23. UI: редактируемый вариант C1 на ProseMirror.** RISK-1, ED-1, NFR-2.

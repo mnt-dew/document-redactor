@@ -96,7 +96,11 @@ impl<'f> Shaper<'f> {
                 self.plans.len() - 1
             }
         };
-        let plan = &self.plans[plan_index].2;
+        let plan = &self
+            .plans
+            .get(plan_index)
+            .ok_or_else(|| LayoutError::Internal("нет плана shaping".to_owned()))?
+            .2;
         let glyphs = rustybuzz::shape_with_plan(&loaded.face, plan, buf);
 
         let infos = glyphs.glyph_infos();

@@ -10,8 +10,8 @@ use common::{paragraph_text, render, slice_utf16, summary};
 use proptest::prelude::*;
 use rdk_layout::corpus::{SECTIONS_100_PAGES, synthetic_contract};
 use rdk_layout::{
-    Align, LayoutError, LayoutRequest, LayoutResult, LineBox, PageGeometry, ParagraphInput,
-    RunInput, font_set, layout, measure,
+    Align, LayoutCompat, LayoutError, LayoutRequest, LayoutResult, LineBox, PageGeometry,
+    ParagraphInput, RunInput, font_set, layout, measure,
 };
 
 fn tnr(text: &str) -> RunInput {
@@ -40,6 +40,7 @@ fn req(paragraphs: Vec<ParagraphInput>) -> LayoutRequest {
     LayoutRequest {
         geometry: PageGeometry::gost_a4(),
         paragraphs,
+        compat: LayoutCompat::default(),
     }
 }
 
@@ -55,36 +56,58 @@ const LOREM: &str = "Исполнитель обязуется в срок не 
 письменного уведомления Заказчика устранить выявленные недостатки за свой счёт, а Заказчик обязуется \
 принять и оплатить результат работ в порядке, предусмотренном разделом 3 настоящего Договора.";
 
-/// Общие инварианты: строки внутри поля, текст восстанавливается без потерь, страницы по порядку.
+/// Общие инварианты: строки внутри поля (по ширине и по высоте), страница заполнена (первая
+/// строка следующей страницы не помещалась на предыдущей), текст восстанавливается без потерь.
 fn check_invariants(r: &LayoutRequest, res: &LayoutResult) {
     let g = r.geometry;
     let left = i64::from(g.margin_left_emu);
     let right = i64::from(g.width_emu - g.margin_right_emu);
+    let top = i64::from(g.margin_top_emu);
     let bottom = i64::from(g.height_emu - g.margin_bottom_emu);
+    let para_of = |id: &str| r.paragraphs.iter().find(|p| p.id == id).unwrap();
+    let mut prev_last: Option<&LineBox> = None;
     for (i, page) in res.pages.iter().enumerate() {
         assert_eq!(page.index as usize, i);
-        let mut prev_base = i64::MIN;
-        for l in &page.lines {
-            let p = r
-                .paragraphs
-                .iter()
-                .find(|p| p.id == l.paragraph_id)
-                .unwrap();
+        let mut prev_bottom = top;
+        for (j, l) in page.lines.iter().enumerate() {
+            let p = para_of(&l.paragraph_id);
             let min_left = left + i64::from(p.first_line_indent_emu.min(0));
             let x = i64::from(l.x_emu);
+            let (t, h) = (i64::from(l.top_emu), i64::from(l.height_emu));
             assert!(x >= min_left, "строка левее поля: {l:?}");
             assert!(
                 x + i64::from(l.width_emu) <= right,
                 "строка шире поля: {l:?}"
             );
-            assert!(i64::from(l.baseline_emu) > prev_base);
-            prev_base = i64::from(l.baseline_emu);
-            assert!(
-                i64::from(l.baseline_emu) <= bottom,
-                "строка ниже поля: {l:?}"
-            );
+            assert!(t >= prev_bottom, "строки не перекрываются: {l:?}");
+            assert!((t..=t + h).contains(&i64::from(l.baseline_emu)), "{l:?}");
+            if j > 0 {
+                assert!(t + h <= bottom, "строка ниже нижнего поля: {l:?}");
+            }
+            prev_bottom = t + h;
             assert!(l.extra_word_spacing_emu >= 0);
+            if l.hyphen {
+                let text = paragraph_text(p);
+                assert!(
+                    slice_utf16(&text, l.start, l.end).ends_with('\u{00AD}'),
+                    "{l:?}"
+                );
+            }
         }
+        // Первая строка этой страницы не помещалась на предыдущей (как считает раскладка:
+        // интервал после абзаца «съедается» у низа, интервал перед — добавляется).
+        if let (Some(last), Some(first)) = (prev_last, page.lines.first()) {
+            let mut y = i64::from(last.top_emu) + i64::from(last.height_emu);
+            if first.paragraph_id != last.paragraph_id {
+                y = (y + i64::from(para_of(&last.paragraph_id).space_after_emu)).min(bottom);
+                y += i64::from(para_of(&first.paragraph_id).space_before_emu);
+            }
+            assert!(
+                y + i64::from(first.height_emu) > bottom,
+                "страница {i} недозаполнена"
+            );
+        }
+        prev_last = page.lines.last().or(prev_last);
     }
     for p in &r.paragraphs {
         let text = paragraph_text(p);
@@ -192,14 +215,41 @@ fn nbsp_never_breaks_and_soft_hyphen_breaks_with_hyphen() {
         let lines = lines_of(&res, "shy");
         let first = slice_utf16(&text, lines[0].start, lines[0].end);
         if lines.len() > 1 && first.ends_with('\u{00AD}') {
+            assert!(lines[0].hyphen, "разрыв на мягком переносе помечен");
             let visible = first.replace('\u{00AD}', "") + "-";
             let m = measure(fonts, &visible, "Times New Roman", 28, false, false).unwrap();
             assert_eq!(i64::from(lines[0].width_emu), m.width_emu);
+            assert!(lines[1..].iter().all(|l| !l.hyphen));
             found = true;
             break;
         }
+        assert!(
+            lines.iter().all(|l| !l.hyphen),
+            "дефис только при разрыве на U+00AD"
+        );
     }
     assert!(found, "перенос по мягкому переносу не встретился");
+}
+
+/// Мягкий перенос в конце абзаца, перед `\n` и перед пробелом: дефиса нет, ширина без него.
+#[test]
+fn soft_hyphen_without_break_has_no_hyphen() {
+    let fonts = font_set().unwrap();
+    for text in [
+        "слово\u{00AD}",
+        "слово\u{00AD}\nдалее",
+        "слово\u{00AD} далее",
+    ] {
+        let r = req(vec![para("s", vec![tnr(text)], Align::Left)]);
+        let res = layout(&r).unwrap();
+        check_invariants(&r, &res);
+        let first = lines_of(&res, "s")[0];
+        assert!(!first.hyphen, "{text:?}");
+        let m = measure(fonts, "слово", "Times New Roman", 28, false, false).unwrap();
+        if !text.contains(' ') {
+            assert_eq!(i64::from(first.width_emu), m.width_emu, "{text:?}");
+        }
+    }
 }
 
 #[test]
@@ -211,22 +261,64 @@ fn forced_break_and_empty_paragraph() {
             Align::Justify,
         ),
         para("empty", vec![], Align::Left),
+        para("tail", vec![tnr("строка\n")], Align::Left),
+        para("only", vec![tnr("\n")], Align::Left),
     ]);
     let res = layout(&r).unwrap();
     check_invariants(&r, &res);
     let br = lines_of(&res, "br");
     assert_eq!(br.len(), 2);
+    // Как в Word по умолчанию: строка перед Shift+Enter растягивается по ширине.
+    assert!(br[0].extra_word_spacing_emu > 0);
+    assert_eq!(br[0].x_emu + br[0].width_emu, 7_200_000);
     assert_eq!(
-        br[0].extra_word_spacing_emu, 0,
-        "строка перед разрывом не растягивается"
+        br[1].extra_word_spacing_emu, 0,
+        "последняя строка не растягивается"
     );
     let empty = lines_of(&res, "empty");
     assert_eq!(empty.len(), 1);
     assert_eq!((empty[0].start, empty[0].end), (0, 0));
     // Высота пустой строки — по Times New Roman 14 (2355/2048 × 177 800).
     assert_eq!(empty[0].height_emu, 2355 * 177_800 / 2048);
+    // `\n` в конце абзаца даёт дополнительную пустую строку [len..len), как <w:br/> в Word.
+    let tail: Vec<_> = lines_of(&res, "tail")
+        .iter()
+        .map(|l| (l.start, l.end))
+        .collect();
+    assert_eq!(tail, [(0, 7), (7, 7)]);
+    let only: Vec<_> = lines_of(&res, "only")
+        .iter()
+        .map(|l| (l.start, l.end))
+        .collect();
+    assert_eq!(only, [(0, 1), (1, 1)]);
 }
 
+/// Параметр совместимости `doNotExpandShiftReturn`: строка перед `\n` не растягивается.
+#[test]
+fn compat_do_not_expand_shift_return() {
+    let mut r = req(vec![para(
+        "br",
+        vec![tnr("первая строка\nвторая строка")],
+        Align::Justify,
+    )]);
+    r.compat.do_not_expand_shift_return = true;
+    let res = layout(&r).unwrap();
+    check_invariants(&r, &res);
+    assert_eq!(lines_of(&res, "br")[0].extra_word_spacing_emu, 0);
+}
+
+/// Ведущие пробелы перед длинным словом не выносятся на отдельную пустую строку.
+#[test]
+fn leading_spaces_stay_with_long_word() {
+    let text = format!("   {}", "а".repeat(200));
+    let mut p = para("lead", vec![tnr(&text)], Align::Left);
+    p.first_line_indent_emu = 0;
+    let r = req(vec![p]);
+    let res = layout(&r).unwrap();
+    check_invariants(&r, &res);
+    let lines = lines_of(&res, "lead");
+    assert!(lines[0].end > 3, "первая строка содержит начало слова");
+}
 #[test]
 fn long_word_is_cut_by_clusters() {
     let word = "а".repeat(200);
@@ -291,6 +383,20 @@ fn rejects_invalid_arguments() {
     );
     let r = req(vec![para("", vec![tnr("т")], Align::Left)]);
     assert!(layout(&r).is_err());
+    // Выступ не левее края листа: -30 мм допустимо, -30 мм - 1 EMU — нет.
+    let mut r = req(vec![para("x", vec![tnr("т")], Align::Left)]);
+    r.paragraphs[0].first_line_indent_emu = -r.geometry.margin_left_emu;
+    assert!(layout(&r).is_ok());
+    r.paragraphs[0].first_line_indent_emu -= 1;
+    assert!(layout(&r).is_err());
+    // Общий лимит числа абзацев запроса.
+    let many: Vec<_> = (0..=rdk_layout::types::MAX_PARAGRAPHS)
+        .map(|i| para(&i.to_string(), vec![], Align::Left))
+        .collect();
+    assert!(matches!(
+        layout(&req(many)),
+        Err(LayoutError::InvalidArgument(_))
+    ));
 }
 
 /// Подробный снимок небольшого документа: перенос, выравнивания, стили, страницы (K2).
@@ -376,7 +482,7 @@ fn arb_paragraph() -> impl Strategy<Value = ParagraphInput> {
             Align::Right,
             Align::Justify,
         ]),
-        prop::sample::select(vec![0, 450_000, -360_000, 1_000_000]),
+        prop::sample::select(vec![0, 450_000, -360_000, -1_080_000, 1_000_000]),
         prop::sample::select(vec![240u16, 276, 360]),
         0..300_000i32,
         0..300_000i32,

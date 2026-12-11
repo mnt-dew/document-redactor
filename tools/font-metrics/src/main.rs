@@ -15,8 +15,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use rdk_tool_font_metrics::{
-    MetricsError, PAIRINGS, Style, StyleComparison, WidthTable, char_key, compare, extended_set,
-    license_info, load_table, read_file, text_width_emu_14pt, width_table, working_set,
+    MetricsError, PAIRINGS, Style, StyleComparison, WidthTable, char_key, compare, embedding_info,
+    extended_set, license_info, load_table, read_file, text_width_emu_14pt, width_table,
+    working_set,
 };
 
 /// Обезличенная строка для оценки суммарного расхождения на строке (без кернинга).
@@ -184,6 +185,16 @@ fn compare_cmd(
             clean(&l),
             clean(&u)
         );
+    }
+    let _ = writeln!(md, "\n### Права встраивания (OS/2 fsType)\n");
+    let _ = writeln!(md, "| Файл | fsType | Значение |");
+    let _ = writeln!(md, "|---|---:|---|");
+    for r in &results {
+        for style in Style::ALL {
+            let file = format!("{}-{}.ttf", r.candidate, style.file_suffix());
+            let (v, d) = embedding_info(&read_file(&candidates.join(&file))?)?;
+            let _ = writeln!(md, "| {file} | 0x{v:04X} | {d} |");
+        }
     }
     let mut stdout = std::io::stdout();
     let _ = stdout.write_all(md.as_bytes());

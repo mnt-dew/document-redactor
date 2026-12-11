@@ -14,6 +14,11 @@
   `https://download.astralinux.ru/astra/stable/1.7_x86-64/repository-main/pool/main/f/fonts-pt/fonts-pt-astra_1.003_all.deb`
   - SHA-256 пакета: `878fc79e75bf5a529dfbb40351ec684147365d853ba4ecb459219dbc51af62c1` — совпадает с полем `SHA256` индекса `dists/1.7_x86-64/main/binary-amd64/Packages.gz` того же репозитория;
   - лицензия в `usr/share/doc/fonts-pt-astra/copyright` пакета: «Files: PTAstra/*.ttf … License: SIL Open Font License, Version 1.1».
+- Подлинность пакета:
+  - цепочка хэшей проверена: SHA-256 `Packages.gz` (`615cefc8…995ec6`) совпадает с записью в файле `dists/1.7_x86-64/Release` (Date: 11.06.2021), SHA-256 пакета совпадает с `Packages.gz`;
+  - **подпись `Release.gpg` не проверена**: она сделана ключом `7A7A 24A5 59D1 F7A9 C9FA 1F9A 7DB1 E284 F89C 2962`, а этого открытого ключа нет на публичных серверах (keyserver.ubuntu.com, keys.openpgp.org — ответ 404). Файла `InRelease` в репозитории нет. Ключ входит в пакет `astra-archive-keyring` того же репозитория, но такая проверка не была бы независимой. Нужен ключ от Astra (РусБИТех) или от IT-службы заказчика с установленной Astra Linux;
+  - загрузка шла по HTTPS с `download.astralinux.ru`.
+- Права встраивания (OS/2 `fsType`): у PTAstraSerif-Regular и -Italic — `0x0004` (Preview & Print), у -Bold и -BoldItalic — `0x0000`. Лицензия OFL встраивание разрешает; последствия — в `docs/research/fonts.md`. Менять `fsType` в файлах нельзя без смены имени шрифта (изменённая версия не может называться «PT Astra Serif»).
 - Почему не сайт ParaType: на paratype.ru архив выдаётся только после входа в учётную запись. Файлы в пакете Astra — те же шрифты версии 1.003 (сверка с архивом ParaType — открытый вопрос, см. отчёт).
 
 | Файл | SHA-256 |
@@ -25,7 +30,7 @@
 
 ## Liberation Sans и Liberation Mono 2.1.5
 
-- Правообладатели: © 2010 Google Corporation (Arimo, Cousine), © 2012 Red Hat, Inc. Зарезервированное имя: «Liberation».
+- Правообладатели: © 2010 Google Corporation (оцифрованные данные), © 2012 Red Hat, Inc. Зарезервированные имена шрифтов (Reserved Font Names): **«Liberation»**, а также **«Arimo»**, **«Tinos»** и **«Cousine»** (исходные шрифты Google, на которых основаны Liberation Sans, Serif и Mono) — по файлу `LICENSE`. Права встраивания: `fsType = 0x0000` у всех файлов.
 - Лицензия: **SIL Open Font License 1.1** — текст в [`OFL-Liberation.txt`](OFL-Liberation.txt) (файл `LICENSE` из архива без изменений).
 - Источник: официальный выпуск проекта liberationfonts на GitHub, тег `2.1.5`:
   `https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz`
@@ -46,4 +51,5 @@
 
 - Шрифты можно поставлять вместе с программой и встраивать (в том числе подмножеством) в PDF; на документы, созданные с их помощью, лицензия не распространяется.
 - Шрифт нельзя продавать отдельно от программы; при поставке прикладываются уведомление о правах и текст лицензии (эти файлы).
-- Если шрифт изменяется (например, исправляется ширина символа), изменённая версия не может называться зарезервированным именем («PT Astra Serif», «Liberation»).
+- Если шрифт изменяется (например, исправляется ширина символа или `fsType`), изменённая версия не может называться ни одним из зарезервированных имён: «PT Astra Serif», «Liberation», «Arimo», «Tinos», «Cousine».
+- В поставку (S0-09, S0-10) нужно включить тексты лицензий (`OFL-*.txt`) и этот файл, а в окне «О программе» — упоминание шрифтов и их лицензий.

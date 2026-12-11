@@ -2,13 +2,19 @@
 //!
 //! Правила (прототип P-1):
 //! - точки допустимого переноса — UAX #14 (`unicode-linebreak`); неразрывный пробел U+00A0 не
-//!   даёт точки переноса; после мягкого переноса U+00AD перенос разрешён, и тогда в конце строки
-//!   рисуется дефис (его ширина входит в ширину строки);
-//! - перенос жадный (first-fit, как в Word); слово длиннее строки режется по кластерам;
+//!   даёт точки переноса; после мягкого переноса U+00AD перенос разрешён, и только при реальном
+//!   разрыве на нём в конце строки рисуется дефис (`LineBox::hyphen`, ширина дефиса входит в
+//!   ширину строки); в конце абзаца, перед принудительным разрывом и перед пробелом дефиса нет;
+//! - перенос жадный (first-fit, как в Word); слово длиннее строки режется по кластерам в той же
+//!   строке, ведущие пробелы не выносятся на отдельную строку; символ шире всей строки ставится
+//!   в строку один и выходит за правое поле (без масштабирования, как в Word);
+//! - принудительный разрыв (`\n`, U+2028 и др., Shift+Enter в Word) завершает строку; если он
+//!   стоит в конце абзаца, после него идёт пустая строка `[len..len)`, как `<w:br/>` в Word;
 //! - пробелы в конце строки «висят»: входят в диапазон строки, но не в её ширину;
 //! - выравнивание по ширине распределяет остаток поровну между пробелами U+0020 строки
-//!   (неразрывный пробел не растягивается, как в Word); последняя строка абзаца и строка перед
-//!   принудительным разрывом не растягиваются;
+//!   (неразрывный пробел не растягивается, как в Word); последняя строка абзаца не
+//!   растягивается; строка перед принудительным разрывом растягивается, как в Word по
+//!   умолчанию, если не задан `LayoutCompat::do_not_expand_shift_return`;
 //! - высота строки = (ascender + descender + lineGap из `hhea`) × кегль × `lineSpacing240`/240,
 //!   по наибольшему шрифту строки; базовая линия — по модели CSS (половина интерлиньяжа сверху);
 //! - интервал перед абзацем не добавляется, если абзац начинается с верха страницы (кроме первой);
@@ -24,7 +30,8 @@ use crate::LayoutError;
 use crate::fonts::{FontSet, font_set};
 use crate::shaping::{Cluster, Shaper, StyleKey};
 use crate::types::{
-    Align, LayoutRequest, LayoutResult, LineBox, PageGeometry, PageLayout, ParagraphInput, Timings,
+    Align, LayoutCompat, LayoutRequest, LayoutResult, LineBox, PageGeometry, PageLayout,
+    ParagraphInput, Timings,
 };
 use crate::units::{Emu, LINE_240, half_pt_to_emu, units_to_emu};
 
@@ -204,20 +211,28 @@ struct RawLine {
     /// Конец без висячих пробелов.
     body_end: usize,
     end: usize,
-    /// Ширина без висячих пробелов, с дефисом мягкого переноса.
+    /// Ширина без висячих пробелов, с дефисом, если строка разорвана на мягком переносе.
     width: i64,
-    /// Последняя строка абзаца или строка перед принудительным разрывом.
+    /// Последняя строка абзаца.
     last: bool,
+    /// Строка заканчивается принудительным разрывом (`\n` и т.п., Shift+Enter в Word).
+    forced: bool,
+    /// Строка разорвана на мягком переносе: рисуется дефис.
+    hyphen: bool,
     first: bool,
 }
 
 struct LineBuilder {
     start: usize,
+    /// Ширина всего содержимого строки, включая висячие пробелы последнего куска.
     acc: Acc,
+    /// Ширина без висячих пробелов, с дефисом мягкого переноса (если строка на нём закончится).
     body: Acc,
     body_end: usize,
     end: usize,
     empty: bool,
+    /// Последний добавленный кусок заканчивается мягким переносом без пробела после него.
+    hyphen: bool,
 }
 
 impl LineBuilder {
@@ -229,7 +244,13 @@ impl LineBuilder {
             body_end: start,
             end: start,
             empty: true,
+            hyphen: false,
         }
+    }
+
+    /// В строке есть видимое содержимое (не только пробелы).
+    fn has_body(&self) -> bool {
+        self.body_end > self.start
     }
 }
 
@@ -243,7 +264,9 @@ fn push_range(acc: &mut Acc, styles: &[Style], clusters: &[Cluster], from: usize
 fn break_lines(p: &Prepared, first_avail: i64, avail: i64) -> Vec<RawLine> {
     let clusters = &p.clusters;
     let styles = &p.styles;
-    // Точки переноса в индексах кластеров: (конец куска, принудительный).
+    // Точки переноса в индексах кластеров: (конец куска, принудительный разрыв).
+    // Принудительный — если кусок заканчивается символом разрыва строки (UAX #14, класс BK/CR/LF/NL),
+    // в том числе в конце абзаца: тогда после него идёт пустая строка, как `<w:br/>` в Word.
     let mut pieces: Vec<(usize, bool)> = Vec::new();
     for (byte, opp) in linebreaks(&p.text) {
         let Ok(byte) = u32::try_from(byte) else {
@@ -257,33 +280,49 @@ fn break_lines(p: &Prepared, first_avail: i64, avail: i64) -> Vec<RawLine> {
                 Err(_) => continue, // внутри кластера переносить нельзя
             }
         };
-        let forced = opp == BreakOpportunity::Mandatory && idx < clusters.len();
+        let forced = opp == BreakOpportunity::Mandatory
+            && idx > 0
+            && clusters.get(idx - 1).is_some_and(|c| is_forced_break(c.ch));
         match pieces.last_mut() {
             Some(last) if last.0 == idx => last.1 |= forced,
             _ => pieces.push((idx, forced)),
         }
     }
 
-    let mut lines = Vec::new();
+    let mut lines: Vec<RawLine> = Vec::new();
     let mut lb = LineBuilder::new(0);
-    let finish = |lb: &LineBuilder, last: bool, lines: &mut Vec<RawLine>| {
+    let finish = |lb: &LineBuilder, forced: bool, lines: &mut Vec<RawLine>| {
+        // Дефис — только при разрыве строки на мягком переносе, не перед принудительным разрывом.
+        let hyphen = lb.hyphen && !forced;
+        let width = if hyphen {
+            lb.body.width(styles)
+        } else {
+            let mut a = Acc::default();
+            push_range(&mut a, styles, clusters, lb.start, lb.body_end);
+            a.width(styles)
+        };
         lines.push(RawLine {
             start: lb.start,
             body_end: lb.body_end,
             end: lb.end,
-            width: lb.body.width(styles),
-            last,
+            width,
+            last: false,
+            forced,
+            hyphen,
             first: lines.is_empty(),
         });
     };
     let mut s = 0usize;
+    let mut ended_forced = false;
     for &(e, forced) in &pieces {
         // Кусок [s, e): тело [s, b) и висячие пробелы [b, e).
         let mut b = e;
         while b > s && clusters.get(b - 1).is_some_and(|c| is_trailing_space(c.ch)) {
             b -= 1;
         }
-        let shy_style = if b > s {
+        // Мягкий перенос в самом конце куска (без пробела и разрыва после него) и не в конце
+        // абзаца: если строка на нём закончится, рисуется дефис.
+        let shy_style = if b == e && b > s && e < clusters.len() {
             clusters.get(b - 1).filter(|c| c.ch == SHY).map(|c| c.style)
         } else {
             None
@@ -302,14 +341,17 @@ fn break_lines(p: &Prepared, first_avail: i64, avail: i64) -> Vec<RawLine> {
                 lb.body_end = b;
                 lb.end = e;
                 lb.empty = false;
+                lb.hyphen = shy_style.is_some();
                 break;
             }
-            if !lb.empty {
+            if lb.has_body() {
                 finish(&lb, false, &mut lines);
                 lb = LineBuilder::new(s);
                 continue;
             }
-            // Слово длиннее строки: режем по кластерам, в строке минимум один кластер.
+            // Строка пуста или содержит только пробелы, а слово длиннее строки: режем слово по
+            // кластерам в этой же строке (ведущие пробелы не выносятся на отдельную пустую
+            // строку); в строке минимум один кластер слова.
             let mut k = s;
             let mut acc = lb.acc;
             while k < b {
@@ -324,8 +366,9 @@ fn break_lines(p: &Prepared, first_avail: i64, avail: i64) -> Vec<RawLine> {
                 k += 1;
             }
             if k >= b && shy_style.is_some() && b > s + 1 {
-                // Тело влезло только без дефиса мягкого переноса: переносим последний кластер,
-                // чтобы строка не оказалась шире поля, если на ней и закончится.
+                // Слово целиком помещается только без дефиса мягкого переноса. Аварийный
+                // разрыв: строка заканчивается перед U+00AD без знака дефиса (иначе дефис вышел
+                // бы за поле), сам U+00AD (нулевой ширины) начинает следующую строку.
                 k = b - 1;
                 acc = lb.acc;
                 push_range(&mut acc, styles, clusters, s, k);
@@ -335,8 +378,9 @@ fn break_lines(p: &Prepared, first_avail: i64, avail: i64) -> Vec<RawLine> {
             lb.body_end = k;
             lb.end = k;
             lb.empty = false;
+            lb.hyphen = false;
             if k >= b {
-                // Остались только висячие пробелы — они входят в эту строку.
+                // Слово поместилось целиком; висячие пробелы куска входят в эту строку.
                 push_range(&mut lb.acc, styles, clusters, b, e);
                 lb.end = e;
                 break;
@@ -346,19 +390,21 @@ fn break_lines(p: &Prepared, first_avail: i64, avail: i64) -> Vec<RawLine> {
             s = k;
         }
         s = e;
+        ended_forced = forced;
         if forced {
             finish(&lb, true, &mut lines);
             lb = LineBuilder::new(e);
         }
     }
-    if !lb.empty || lines.is_empty() {
-        finish(&lb, true, &mut lines);
-    } else if let Some(last) = lines.last_mut() {
+    // Последняя строка; после принудительного разрыва в конце абзаца — пустая строка [len..len).
+    if !lb.empty || lines.is_empty() || ended_forced {
+        finish(&lb, false, &mut lines);
+    }
+    if let Some(last) = lines.last_mut() {
         last.last = true;
     }
     lines
 }
-
 /// Вертикальные метрики строки: (высота, смещение базовой линии от верха строки).
 fn line_metrics(p: &Prepared, line: &RawLine, spacing240: u16) -> (i64, i64) {
     let mut ascent = 0i64;
@@ -394,15 +440,17 @@ fn to_emu(v: i64) -> Result<Emu, LayoutError> {
 /// Раскладывает абзацы по страницам.
 struct Pager<'a> {
     geom: &'a PageGeometry,
+    compat: LayoutCompat,
     pages: Vec<PageLayout>,
     lines: Vec<LineBox>,
     y: i64,
 }
 
 impl<'a> Pager<'a> {
-    fn new(geom: &'a PageGeometry) -> Self {
+    fn new(geom: &'a PageGeometry, compat: LayoutCompat) -> Self {
         Self {
             geom,
+            compat,
             pages: Vec::new(),
             lines: Vec::new(),
             y: i64::from(geom.margin_top_emu),
@@ -459,7 +507,9 @@ impl<'a> Pager<'a> {
                 Align::Center => left + free.div_euclid(2),
                 Align::Right => left + free,
                 Align::Justify => {
-                    if !line.last && free > 0 {
+                    let stretch =
+                        !line.last && !(line.forced && self.compat.do_not_expand_shift_return);
+                    if stretch && free > 0 {
                         let spaces = p
                             .clusters
                             .get(line.start..line.body_end)
@@ -482,10 +532,12 @@ impl<'a> Pager<'a> {
                 start: u16_at(line.start),
                 end: u16_at(line.end),
                 x_emu: to_emu(x)?,
+                top_emu: to_emu(self.y)?,
                 baseline_emu: to_emu(self.y + baseline)?,
                 width_emu: to_emu(width)?,
                 height_emu: to_emu(height)?,
                 extra_word_spacing_emu: to_emu(extra)?,
+                hyphen: line.hyphen,
             });
             self.y += height;
         }
@@ -517,7 +569,7 @@ pub fn layout(req: &LayoutRequest) -> Result<LayoutResult, LayoutError> {
     let mut shaper = Shaper::new(fonts);
     let mut shaping = Duration::ZERO;
     let mut breaking = Duration::ZERO;
-    let mut pager = Pager::new(&req.geometry);
+    let mut pager = Pager::new(&req.geometry, req.compat);
     let content_w = i64::from(req.geometry.content_width());
     for para in &req.paragraphs {
         let ts = Instant::now();

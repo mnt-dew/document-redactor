@@ -9,6 +9,7 @@
 //! Модуль не зависит от Tauri и UI (ТЗ 4.4), не обращается к системным шрифтам и к сети.
 #![forbid(unsafe_code)]
 
+#[cfg(any(test, feature = "corpus"))]
 pub mod corpus;
 mod engine;
 pub mod fonts;
@@ -20,8 +21,8 @@ pub use engine::layout;
 pub use fonts::{FaceId, FaceMetrics, FontSet, ResolvedFont, Substitution, font_set};
 pub use shaping::{Measured, measure};
 pub use types::{
-    Align, LayoutRequest, LayoutResult, LineBox, PageGeometry, PageLayout, ParagraphInput,
-    RunInput, Timings,
+    Align, LayoutCompat, LayoutRequest, LayoutResult, LineBox, PageGeometry, PageLayout,
+    ParagraphInput, RunInput, Timings,
 };
 pub use units::Emu;
 

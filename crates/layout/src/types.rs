@@ -110,16 +110,35 @@ pub struct ParagraphInput {
     pub space_after_emu: Emu,
 }
 
+/// Параметры совместимости с Word (аналоги `w:compat` в OOXML). По умолчанию — поведение Word
+/// без флагов совместимости. Заполняются при импорте DOCX (этапы 1–2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutCompat {
+    /// Аналог `w:doNotExpandShiftReturn`: не растягивать при выравнивании по ширине строку,
+    /// которая заканчивается принудительным разрывом строки (Shift+Enter). По умолчанию `false` —
+    /// такая строка растягивается, как в Word.
+    pub do_not_expand_shift_return: bool,
+}
+
 /// Запрос раскладки.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayoutRequest {
     pub geometry: PageGeometry,
     pub paragraphs: Vec<ParagraphInput>,
+    #[serde(default)]
+    pub compat: LayoutCompat,
 }
 
 /// Наибольшая длина текста абзаца, байты UTF-8 (защита от чрезмерных входных данных).
 pub const MAX_PARAGRAPH_BYTES: usize = 1 << 20;
+/// Наибольшее число фрагментов в абзаце.
+pub const MAX_RUNS_PER_PARAGRAPH: usize = 10_000;
+/// Наибольшее число абзацев в запросе (документ ~1 000 страниц с запасом).
+pub const MAX_PARAGRAPHS: usize = 200_000;
+/// Наибольший суммарный объём текста запроса, байты UTF-8 (~16 млн; 100 страниц ≈ 0,5 МБ).
+pub const MAX_REQUEST_BYTES: usize = 16 << 20;
 /// Наибольший кегль: 1638 пт, как в Word.
 pub const MAX_SIZE_HALF_PT: u16 = 3276;
 /// Наибольший межстрочный интервал: 10 строк.
@@ -132,6 +151,12 @@ impl LayoutRequest {
         self.geometry.validate()?;
         let content_w = self.geometry.content_width();
         let page_h = self.geometry.height_emu;
+        if self.paragraphs.len() > MAX_PARAGRAPHS {
+            return Err(LayoutError::InvalidArgument(format!(
+                "слишком много абзацев (больше {MAX_PARAGRAPHS})"
+            )));
+        }
+        let mut request_bytes = 0usize;
         for (i, p) in self.paragraphs.iter().enumerate() {
             let bad = |what: &str| {
                 Err(LayoutError::InvalidArgument(format!(
@@ -150,8 +175,14 @@ impl LayoutRequest {
             {
                 return bad("интервал до или после абзаца вне диапазона");
             }
-            if p.first_line_indent_emu.unsigned_abs() >= content_w.unsigned_abs() {
-                return bad("абзацный отступ не меньше ширины текста");
+            // Выступ (отрицательный отступ) — не левее края листа; отступ — меньше ширины текста.
+            if p.first_line_indent_emu < -self.geometry.margin_left_emu
+                || p.first_line_indent_emu >= content_w
+            {
+                return bad("абзацный отступ выходит за пределы листа или ширины текста");
+            }
+            if p.runs.len() > MAX_RUNS_PER_PARAGRAPH {
+                return bad("слишком много фрагментов в абзаце");
             }
             let mut total = 0usize;
             for r in &p.runs {
@@ -166,6 +197,12 @@ impl LayoutRequest {
             if total > MAX_PARAGRAPH_BYTES {
                 return bad("слишком длинный текст абзаца");
             }
+            request_bytes = request_bytes.saturating_add(total);
+        }
+        if request_bytes > MAX_REQUEST_BYTES {
+            return Err(LayoutError::InvalidArgument(
+                "слишком большой объём текста в запросе".to_owned(),
+            ));
         }
         Ok(())
     }
@@ -183,14 +220,24 @@ pub struct LineBox {
     pub end: u32,
     /// Левый край строки от левого края страницы.
     pub x_emu: Emu,
+    /// Верх строки от верхнего края страницы (`topEmu + heightEmu` — низ строки).
+    pub top_emu: Emu,
     /// Базовая линия от верхнего края страницы.
     pub baseline_emu: Emu,
     /// Ширина строки без висячих пробелов, с учётом добавки на пробелы при выравнивании по
-    /// ширине и знака переноса при разрыве на мягком переносе.
+    /// ширине и знака дефиса при разрыве на мягком переносе (`hyphen`).
+    ///
+    /// Единственный случай, когда строка шире поля: один кластер (символ) шире всей строки —
+    /// он ставится в строку один и выходит за правое поле, текст не масштабируется
+    /// (так же поступает Word).
     pub width_emu: Emu,
     pub height_emu: Emu,
     /// Добавка к каждому пробелу U+0020 строки (выравнивание по ширине), иначе 0.
     pub extra_word_spacing_emu: Emu,
+    /// Строка разорвана на мягком переносе U+00AD: в её конце рисуется дефис «-».
+    /// Только при реальном разрыве (не в конце абзаца, не перед принудительным разрывом
+    /// и не перед пробелом).
+    pub hyphen: bool,
 }
 
 /// Страница.

@@ -2556,6 +2556,7 @@ version = "0.1.0"
 dependencies = [
  "insta",
  "proptest",
+ "rdk-layout",
  "rustybuzz",
  "serde",
  "serde_json",
