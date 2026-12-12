@@ -1,0 +1,160 @@
+# Цепочка поставок: cargo-deny (ТЗ 4.2 «Цепочка поставок», SHELL-3, SEC-5; ADR-0004 п. 3;
+# план этапа 0, S0-06). Запуск из корня: `cargo deny --locked check`.
+# Отчёт о составе зависимостей и проверке правил — docs/research/supply-chain.md.
+
+[graph]
+# Только целевые платформы (М-13): зависимости под macOS, Android, iOS и т.п. не проверяем —
+# они не попадают в поставку.
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+all-features = false
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+[advisories]
+# База RustSec. Уязвимости и отозванные (yanked) версии — ошибка. Исключения — только
+# с комментарием: номер RUSTSEC, почему не касается нас, когда пересмотреть.
+yanked = "deny"
+# Заброшенные crates — ошибка только для прямых зависимостей наших crates. Весь граф
+# (включая транзитивные) смотрит `cargo audit` — он обязателен в scripts/check.* (S0-07).
+unmaintained = "workspace"
+ignore = [
+  # Шейпинг и разбор шрифтов в прототипе раскладки (S0-20/21) и утилите font-metrics.
+  # Уязвимостей нет — только прекращение поддержки. Исключение действует по ID: новая
+  # уязвимость в этих crates получит другой ID и проверку уронит. Замена на harfrust + skrifa
+  # (проект HarfBuzz) — до начала этапа 2, когда раскладка становится рабочим модулем.
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz заброшен; пересмотр: начало этапа 2 (замена на harfrust)" },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser заброшен; пересмотр: начало этапа 2 (замена на skrifa)" },
+]
+
+[licenses]
+# Белый список ADR-0004 п. 3. Копилефт (GPL/AGPL/LGPL) запрещён, исключения — только через ADR.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "MPL-2.0",
+  "OFL-1.1",
+]
+confidence-threshold = 0.9
+# Белый список — из ADR-0004 целиком; часть лицензий пока не встречается в дереве.
+unused-allowed-license = "allow"
+exceptions = []
+
+[licenses.private]
+# Собственные crates рабочего пространства (publish = false) не публикуются и лицензию
+# не объявляют.
+ignore = true
+
+[bans]
+# Дубликаты версий приходят через Tauri, на них только предупреждение.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+
+deny = [
+  # --- Tauri только в оболочке (ТЗ 4.4: crates/* не зависят от Tauri) ---
+  # `wrappers` — единственные crates, которым разрешена прямая зависимость. Плагины
+  # `tauri-plugin-*` запрещены сознательно (ADR-0003 п. 5): их прямая зависимость от tauri
+  # не входит в `wrappers`, так что любой плагин требует правки этого файла и ревью.
+  { crate = "tauri", wrappers = ["redakcia-app"], reason = "Tauri — только в src-tauri (ТЗ 4.4)" },
+  { crate = "tauri-build", wrappers = ["redakcia-app"], reason = "Tauri — только в src-tauri (ТЗ 4.4)" },
+  { crate = "tauri-runtime", wrappers = ["tauri", "tauri-runtime-wry"], reason = "Tauri — только в src-tauri (ТЗ 4.4)" },
+  { crate = "tauri-runtime-wry", wrappers = ["tauri"], reason = "Tauri — только в src-tauri (ТЗ 4.4)" },
+  { crate = "tauri-macros", wrappers = ["tauri"], reason = "Tauri — только в src-tauri (ТЗ 4.4)" },
+  { crate = "tauri-codegen", wrappers = ["tauri-macros"], reason = "Tauri — только в src-tauri (ТЗ 4.4)" },
+  { crate = "tauri-utils", wrappers = ["tauri", "tauri-build", "tauri-codegen", "tauri-macros", "tauri-runtime", "tauri-runtime-wry"], reason = "Tauri — только в src-tauri (ТЗ 4.4)" },
+  { crate = "wry", wrappers = ["tauri-runtime-wry"], reason = "Tauri — только в src-tauri (ТЗ 4.4)" },
+  { crate = "tao", wrappers = ["tauri-runtime-wry"], reason = "Tauri — только в src-tauri (ТЗ 4.4)" },
+  { crate = "muda", wrappers = ["tauri"], reason = "Tauri — только в src-tauri (ТЗ 4.4)" },
+  # Веб-движки, которые встраивает Tauri. WebView2 (Windows):
+  { crate = "webview2-com", wrappers = ["tauri", "tauri-runtime", "tauri-runtime-wry", "wry"], reason = "WebView — только через Tauri (ТЗ 4.4)" },
+  # WebKitGTK (Linux). libsoup3 — HTTP-клиент WebKitGTK; wry использует его для своего
+  # протокола. Наши crates не могут подключать ни движок, ни libsoup напрямую. Сеть самого
+  # WebView ограничивают CSP и capabilities (ADR-0003 п. 5), а не cargo-deny.
+  { crate = "webkit2gtk", wrappers = ["tauri", "tauri-runtime", "tauri-runtime-wry", "wry"], reason = "WebView — только через Tauri (ТЗ 4.4)" },
+  { crate = "soup3", wrappers = ["webkit2gtk", "wry"], reason = "libsoup (HTTP) — только внутри WebKitGTK (SHELL-3)" },
+  { crate = "soup3-sys", wrappers = ["soup3", "webkit2gtk-sys"], reason = "libsoup (HTTP) — только внутри WebKitGTK (SHELL-3)" },
+
+  # --- Сеть только в rdk-ai (SHELL-3, SEC-5) ---
+  # Это эвристика, а не гарантия: список ловит известные сетевые crates, но не `std::net` в
+  # нашем коде — это проверяет scripts/check-deps.* (S0-07). Сейчас сетевых клиентов в дереве
+  # нет (кроме libsoup внутри WebKitGTK, см. выше), поэтому до этапа 9 они запрещены везде,
+  # строже ADR-0004: `wrappers` для отсутствующих crates cargo-deny считает лишними. Когда
+  # в rdk-ai появится HTTP-клиент, здесь добавляются `wrappers = ["rdk-ai", …]` по
+  # фактическому дереву, с проверкой reviewer. Косвенные crates (hyper-rustls, webpki-roots…)
+  # перечислены явно, чтобы запрет не ослаб, когда у прямых появятся `wrappers`.
+  # HTTP-клиенты и серверы
+  { crate = "reqwest", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "ureq", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "ureq-proto", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "minreq", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "attohttpc", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "isahc", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "surf", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "curl", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "curl-sys", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "hyper", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "hyper-util", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "hyper-rustls", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "hyper-tls", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "h2", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "h3", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "quinn", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "tiny_http", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "lettre", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "ssh2", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "libssh2-sys", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "tungstenite", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "tokio-tungstenite", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  # TLS и сертификаты
+  { crate = "rustls", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "tokio-rustls", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "rustls-platform-verifier", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "rustls-native-certs", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "webpki-roots", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "native-tls", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "tokio-native-tls", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "openssl", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "openssl-sys", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  # Сокеты, DNS и асинхронные рантаймы с сетью
+  { crate = "socket2", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "async-io", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "async-net", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "async-std", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "smol", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "hickory-resolver", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "hickory-proto", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "trust-dns-resolver", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+  { crate = "trust-dns-proto", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+]
+
+# Сетевые модули в crates общего назначения. Сейчас ни один не включён (проверено для
+# обеих платформ). Включение где угодно, например транзитивно через новую зависимость, — ошибка.
+[[bans.features]]
+crate = "tokio"
+deny = ["net"]
+
+[[bans.features]]
+crate = "mio"
+deny = ["net", "os-ext"]
+
+# Запрет `Win32_Networking_*` у windows-sys через cargo-deny невозможен: Linux-crates
+# (dbus, gio-sys) объявляют WinSock для своей Windows-сборки, а cargo-deny объединяет граф
+# обеих платформ — ложное срабатывание. Фактически в сборке под Windows этих features нет
+# (`cargo tree -e features --target x86_64-pc-windows-msvc`, отчёт S0-06); прямые вызовы
+# сети в нашем коде ловит scripts/check-deps.* (S0-07).
+
+[sources]
+# Только crates.io: никаких git-зависимостей и сторонних реестров.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

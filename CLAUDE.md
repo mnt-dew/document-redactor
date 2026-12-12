@@ -31,6 +31,7 @@ Tauri 2. Ядро на Rust (`crates/*`, `#![forbid(unsafe_code)]`) — вся �
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - `cargo test --workspace --locked`
+- `cargo deny --locked check`, `cargo audit` (цепочка поставок; установка: `cargo install --locked cargo-deny cargo-audit`); из `ui/` — `pnpm audit --prod`
 - Замер K4: `cargo run --release -p rdk-layout --features corpus --example k4 -- 30`
 
 Релиз — только через `pnpm tauri build`: обычный `cargo build --release` намеренно падает (`compile_error`).

@@ -238,6 +238,8 @@ protoExportPdf(sessionId: string): Promise<{ fileName: string }> // файл п�
 - Сделать:
   - `scripts/check.ps1` и `scripts/check.sh` полного состава из ADR-0004 п. 1;
   - `scripts/check-deps.*`: проверка таблицы 2.1 и наличия `#![forbid(unsafe_code)]` во всех корневых файлах crates;
+  - там же: запрет прямых сетевых вызовов (`std::net`, `tokio::net`, `TcpStream`, `UdpSocket`, `TcpListener`) вне `crates/ai` — cargo-deny видит только зависимости, не код (отчёт S0-06; вариант — clippy `disallowed-types`);
+  - `cargo audit` обязателен: в отличие от cargo-deny (`unmaintained = "workspace"`), он смотрит заброшенные crates во всём графе;
   - `cargo clippy -p redakcia-app --features ts -- -D warnings` — чтобы сборка с feature `ts` не ломалась незаметно (замечание ревью S0-05);
   - сверка сгенерированных типов уже входит в `cargo test` (тест `export_bindings`, ADR-0003 п. 2). Необязательная дополнительная страховка: перегенерация с `RDK_UPDATE_BINDINGS=1` и `git diff --exit-code ui/src/core/generated`;
   - понятный вывод: какая проверка упала.

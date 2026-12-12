@@ -34,7 +34,7 @@
 3. **cargo-deny** (`deny.toml`):
    - лицензии: белый список (MIT, Apache-2.0, BSD-2/3-Clause, ISC, Zlib, Unicode-3.0, MPL-2.0, OFL-1.1 для встроенных данных). Копилефт (GPL/AGPL/LGPL) запрещён, исключения только через ADR;
    - источники: только crates.io;
-   - bans: `tauri*` разрешён только как зависимость `src-tauri`; сетевые клиенты (`reqwest`, `hyper`, `ureq`, `tokio-native-tls`, `rustls` и т.п.) разрешены только в `rdk-ai` (SHELL-3, SEC-5). Если окажется, что их тянет сам Tauri, исключение описывается в `deny.toml` с комментарием и проверяется reviewer.
+   - bans: `tauri*` разрешён только как зависимость `src-tauri`; сетевые клиенты (`reqwest`, `hyper`, `ureq`, `tokio-native-tls`, `rustls` и т.п.) разрешены только в `rdk-ai` (SHELL-3, SEC-5). Если окажется, что их тянет сам Tauri, исключение описывается в `deny.toml` с комментарием и проверяется reviewer. *Итог S0-06: на Windows Tauri сетевых клиентов не приносит; на Linux через WebKitGTK приходит libsoup3 (HTTP-клиент веб-движка) — разрешён только внутри Tauri. До этапа 9 сеть запрещена во всём дереве (строже). Подробно — `docs/research/supply-chain.md`.*
 4. **CI (GitHub Actions)**:
    - `check` на `windows-latest` и `ubuntu-latest`;
    - `bundle-windows`: MSI (WiX) и NSIS;
