@@ -17,7 +17,7 @@ mod shaping;
 pub mod types;
 pub mod units;
 
-pub use engine::layout;
+pub use engine::{StrutStyle, layout, paragraph_strut};
 pub use fonts::{FaceId, FaceMetrics, FontSet, ResolvedFont, Substitution, font_set};
 pub use shaping::{Measured, measure};
 pub use types::{
@@ -54,5 +54,49 @@ mod tests {
     fn smoke() {
         assert_eq!(MODULE_NAME, "layout");
         assert!(!VERSION.is_empty());
+    }
+
+    fn run(text: &str, family: &str, size: u16, bold: bool) -> RunInput {
+        RunInput {
+            text: text.to_owned(),
+            font_family: family.to_owned(),
+            size_half_pt: size,
+            bold,
+            italic: false,
+        }
+    }
+
+    fn paragraph(runs: Vec<RunInput>) -> ParagraphInput {
+        ParagraphInput {
+            id: "p".to_owned(),
+            runs,
+            align: Align::Left,
+            first_line_indent_emu: 0,
+            line_spacing240: 240,
+            space_before_emu: 0,
+            space_after_emu: 0,
+        }
+    }
+
+    #[test]
+    fn strut_is_first_run_with_text_or_default() {
+        let p = paragraph(vec![
+            run("", "Arial", 20, false),
+            run("а", "Courier New", 24, true),
+        ]);
+        let s = paragraph_strut(&p);
+        assert_eq!(
+            (s.font_family, s.size_half_pt, s.bold),
+            ("Courier New", 24, true)
+        );
+        let p = paragraph(vec![run("", "Arial", 20, false)]);
+        assert_eq!(paragraph_strut(&p).font_family, "Arial");
+        // Пустой абзац без фрагментов — профиль ГОСТ: Times New Roman 14 (ТЗ 9).
+        let empty = paragraph(Vec::new());
+        let s = paragraph_strut(&empty);
+        assert_eq!(
+            (s.font_family, s.size_half_pt, s.bold, s.italic),
+            ("Times New Roman", 28, false, false)
+        );
     }
 }

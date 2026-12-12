@@ -1,7 +1,13 @@
 // Модель отрисовки постраничного вида из LayoutResult ядра (прототип P-1, S0-22;
 // ADR-0001, вариант C). Чистые функции без DOM: интерфейс ничего не переносит сам, он
 // ставит каждую строку туда, куда её поставило ядро, и рисует её текст как есть.
-import type { LineBox, ProtoLayoutDocument, ProtoParagraph, ProtoRun } from "../core/types";
+import type {
+  LineBox,
+  ProtoFont,
+  ProtoLayoutDocument,
+  ProtoParagraph,
+  ProtoRun,
+} from "../core/types";
 
 /** 1 CSS px при 96 dpi = 9 525 EMU (crates/layout/src/units.rs). */
 export const EMU_PER_CSS_PX = 9525;
@@ -62,6 +68,11 @@ export interface RenderLine {
   /** Правый край строки без висячих пробелов: (xEmu + widthEmu) / 9 525. */
   rightPx: number;
   wordSpacingPx: number;
+  /**
+   * Шрифт блока строки — strut абзаца из ядра (`ProtoParagraph.strut`). По нему CSS строит
+   * базовую линию пустой строки, как ядро (engine.rs, paragraph_strut); null — абзац не найден.
+   */
+  strut: TextStyle | null;
   segments: Segment[];
   /**
    * Ожидаемый текст строки на экране: текст абзаца [start, bodyEnd) и «-» при `hyphen`.
@@ -83,6 +94,7 @@ export interface ParagraphIndex {
   /** Начало каждого фрагмента в тексте абзаца, UTF-16 (строки JS — тоже UTF-16). */
   runStarts: number[];
   runs: ProtoRun[];
+  strut: ProtoFont;
 }
 
 export function indexParagraph(p: ProtoParagraph): ParagraphIndex {
@@ -92,10 +104,10 @@ export function indexParagraph(p: ProtoParagraph): ParagraphIndex {
     runStarts.push(text.length);
     text += run.text;
   }
-  return { text, runStarts, runs: p.runs };
+  return { text, runStarts, runs: p.runs, strut: p.strut };
 }
 
-function styleOf(run: ProtoRun): TextStyle {
+function styleOf(run: ProtoFont): TextStyle {
   return {
     fontFamily: cssFontFamily(run.layoutFamily),
     fontSizePx: halfPtToPx(run.sizeHalfPt),
@@ -186,6 +198,7 @@ function renderLine(
     baselinePx: emuToPx(box.baselineEmu),
     rightPx: emuToPx(box.xEmu + box.widthEmu),
     wordSpacingPx: emuToPx(box.extraWordSpacingEmu),
+    strut: index ? styleOf(index.strut) : null,
     segments,
     text: box.hyphen ? `${source}-` : source,
   };

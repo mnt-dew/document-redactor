@@ -17,6 +17,7 @@ export type { OsKind } from "./generated/OsKind";
 export type { PageGeometry } from "./generated/PageGeometry";
 export type { PageLayout } from "./generated/PageLayout";
 export type { ProtoDocument } from "./generated/ProtoDocument";
+export type { ProtoFont } from "./generated/ProtoFont";
 export type { ProtoLayoutDocument } from "./generated/ProtoLayoutDocument";
 export type { ProtoParagraph } from "./generated/ProtoParagraph";
 export type { ProtoRun } from "./generated/ProtoRun";

@@ -103,6 +103,42 @@ fn make_style(
     })
 }
 
+/// Шрифт строки абзаца по умолчанию («strut»): по нему считается высота и базовая линия
+/// пустой строки. Это первый фрагмент с текстом, иначе первый фрагмент, а у абзаца без
+/// фрагментов — шрифт профиля ГОСТ по умолчанию (Times New Roman 14, ТЗ 9). Имя шрифта —
+/// как в документе, подстановка — [`FontSet::resolve`]. Интерфейс ставит этот шрифт на блок
+/// строки, чтобы базовая линия совпала с раскладкой (S0-22).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StrutStyle<'a> {
+    pub font_family: &'a str,
+    pub size_half_pt: u16,
+    pub bold: bool,
+    pub italic: bool,
+}
+
+/// [`StrutStyle`] абзаца.
+pub fn paragraph_strut(p: &ParagraphInput) -> StrutStyle<'_> {
+    let run = p
+        .runs
+        .iter()
+        .find(|r| !r.text.is_empty())
+        .or_else(|| p.runs.first());
+    match run {
+        Some(r) => StrutStyle {
+            font_family: &r.font_family,
+            size_half_pt: r.size_half_pt,
+            bold: r.bold,
+            italic: r.italic,
+        },
+        None => StrutStyle {
+            font_family: DEFAULT_FAMILY,
+            size_half_pt: DEFAULT_SIZE_HALF_PT,
+            bold: false,
+            italic: false,
+        },
+    }
+}
+
 fn prepare(
     fonts: &FontSet,
     shaper: &mut Shaper<'_>,
@@ -134,19 +170,24 @@ fn prepare(
         shaper.shape(style.key.face, idx, &run.text, base, &mut clusters)?;
         text.push_str(&run.text);
     }
-    let default_style = if styles.is_empty() {
-        styles.push(make_style(
-            fonts,
-            DEFAULT_FAMILY,
-            DEFAULT_SIZE_HALF_PT,
-            false,
-            false,
-        )?);
-        0
-    } else {
-        // Первый стиль абзаца (стиль первого непустого или единственного фрагмента).
-        clusters.first().map_or(0, |c| c.style)
+    // Стиль пустых строк — strut абзаца (paragraph_strut); его же получает интерфейс.
+    let strut = paragraph_strut(p);
+    let strut = make_style(
+        fonts,
+        strut.font_family,
+        strut.size_half_pt,
+        strut.bold,
+        strut.italic,
+    )?;
+    let default_style = match styles.iter().position(|s| s.key == strut.key) {
+        Some(i) => i,
+        None => {
+            styles.push(strut);
+            styles.len() - 1
+        }
     };
+    let default_style = u16::try_from(default_style)
+        .map_err(|_| LayoutError::InvalidArgument("слишком много стилей в абзаце".to_owned()))?;
     for c in &mut clusters {
         if is_forced_break(c.ch) || c.ch == SHY {
             c.units = 0;

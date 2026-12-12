@@ -13,7 +13,7 @@
 #[cfg(feature = "proto")]
 use rdk_layout::corpus::{SECTIONS_100_PAGES, synthetic_contract};
 #[cfg(feature = "proto")]
-use rdk_layout::{LayoutError, LayoutRequest, font_set, layout};
+use rdk_layout::{FontSet, LayoutError, LayoutRequest, font_set, layout, paragraph_strut};
 use rdk_layout::{LayoutResult, PageGeometry};
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +45,17 @@ pub struct ProtoRun {
     pub italic: bool,
 }
 
+/// Шрифт после подстановки: поставляемая гарнитура, кегль и начертание выбранного файла.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ProtoFont {
+    pub layout_family: String,
+    pub size_half_pt: u16,
+    pub bold: bool,
+    pub italic: bool,
+}
+
 /// Абзац: идентификатор и фрагменты. Смещения строк `LineBox.start`/`end` — в UTF-16
 /// по склеенному тексту фрагментов.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -53,6 +64,9 @@ pub struct ProtoRun {
 pub struct ProtoParagraph {
     pub id: String,
     pub runs: Vec<ProtoRun>,
+    /// Шрифт строки по умолчанию («strut», `rdk_layout::paragraph_strut`): по нему ядро
+    /// считает высоту и базовую линию пустой строки. Интерфейс ставит его на блок строки.
+    pub strut: ProtoFont,
 }
 
 /// Документ для постраничного вида: геометрия, абзацы и результат раскладки ядра.
@@ -101,23 +115,21 @@ pub fn open(document: ProtoDocument) -> Result<ProtoLayoutDocument, CoreError> {
     for p in &req.paragraphs {
         let mut runs = Vec::with_capacity(p.runs.len());
         for r in &p.runs {
-            let resolved = fonts.resolve(&r.font_family, r.bold, r.italic);
-            let no_font = || CoreError::new(ErrorCode::Font, "Нет поставляемого шрифта");
-            let family = fonts.family_name(resolved.face).ok_or_else(no_font)?;
-            // Начертание выбранного файла, а не запрошенное: интерфейс должен рисовать тем же
-            // файлом, которым мерила раскладка.
-            let (bold, italic) = fonts.face_style(resolved.face).ok_or_else(no_font)?;
+            let font = resolve_font(fonts, &r.font_family, r.size_half_pt, r.bold, r.italic)?;
             runs.push(ProtoRun {
                 text: r.text.clone(),
-                layout_family: family.to_owned(),
-                size_half_pt: r.size_half_pt,
-                bold,
-                italic,
+                layout_family: font.layout_family,
+                size_half_pt: font.size_half_pt,
+                bold: font.bold,
+                italic: font.italic,
             });
         }
+        let s = paragraph_strut(p);
+        let strut = resolve_font(fonts, s.font_family, s.size_half_pt, s.bold, s.italic)?;
         paragraphs.push(ProtoParagraph {
             id: p.id.clone(),
             runs,
+            strut,
         });
     }
     let result = layout(&req).map_err(layout_error)?;
@@ -125,6 +137,28 @@ pub fn open(document: ProtoDocument) -> Result<ProtoLayoutDocument, CoreError> {
         geometry: req.geometry,
         paragraphs,
         layout: result,
+    })
+}
+
+/// Подстановка шрифта (ADR-0002 п. 3). Начертание — выбранного файла, а не запрошенное:
+/// интерфейс должен рисовать тем же файлом, которым мерила раскладка.
+#[cfg(feature = "proto")]
+fn resolve_font(
+    fonts: &FontSet,
+    family: &str,
+    size_half_pt: u16,
+    bold: bool,
+    italic: bool,
+) -> Result<ProtoFont, CoreError> {
+    let no_font = || CoreError::new(ErrorCode::Font, "Нет поставляемого шрифта");
+    let face = fonts.resolve(family, bold, italic).face;
+    let layout_family = fonts.family_name(face).ok_or_else(no_font)?.to_owned();
+    let (bold, italic) = fonts.face_style(face).ok_or_else(no_font)?;
+    Ok(ProtoFont {
+        layout_family,
+        size_half_pt,
+        bold,
+        italic,
     })
 }
 
@@ -190,6 +224,23 @@ mod tests {
             .flat_map(|p| p.runs.iter().map(|r| r.layout_family.as_str()))
             .collect();
         assert!(families.contains("PT Astra Serif"));
+        // Strut пустого абзаца — шрифт по умолчанию после подстановки (Times New Roman 14).
+        let empty = doc.paragraphs.iter().find(|p| p.runs.is_empty());
+        if let Some(p) = empty {
+            assert_eq!(
+                p.strut,
+                ProtoFont {
+                    layout_family: "PT Astra Serif".into(),
+                    size_half_pt: 28,
+                    bold: false,
+                    italic: false
+                }
+            );
+        }
+        // Strut непустого абзаца — шрифт первого фрагмента с текстом.
+        let p = &doc.paragraphs[0];
+        assert_eq!(p.strut.size_half_pt, p.runs[0].size_half_pt);
+        assert_eq!(p.strut.bold, p.runs[0].bold);
         for line in doc.layout.pages.iter().flat_map(|p| &p.lines) {
             let p = doc
                 .paragraphs

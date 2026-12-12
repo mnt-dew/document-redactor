@@ -6,14 +6,20 @@
 // атрибутом style в разметке: CSP style-src для этого 'unsafe-inline' не требует
 // (ADR-0003 п. 6, проверка из P-1).
 import { memo, type CSSProperties } from "react";
-import type { RenderLine, RenderPage, Segment } from "./layoutModel";
+import type { RenderLine, RenderPage, Segment, TextStyle } from "./layoutModel";
+
+function fontStyle(t: TextStyle): CSSProperties {
+  return {
+    fontFamily: t.fontFamily,
+    fontSize: `${String(t.fontSizePx)}px`,
+    fontWeight: t.bold ? 700 : 400,
+    fontStyle: t.italic ? "italic" : "normal",
+  };
+}
 
 function segmentStyle(s: Segment): CSSProperties {
   return {
-    fontFamily: s.style.fontFamily,
-    fontSize: `${String(s.style.fontSizePx)}px`,
-    fontWeight: s.style.bold ? 700 : 400,
-    fontStyle: s.style.italic ? "italic" : "normal",
+    ...fontStyle(s.style),
     // CSS растягивает и U+00A0, ядро и Word — нет.
     ...(s.kind === "nbsp" ? { wordSpacing: 0 } : {}),
   };
@@ -21,6 +27,9 @@ function segmentStyle(s: Segment): CSSProperties {
 
 const Line = memo(function Line({ line }: { line: RenderLine }) {
   const style: CSSProperties = {
+    // Strut блока — шрифт ядра по умолчанию для строки абзаца: без него базовую линию пустой
+    // строки задал бы шрифт интерфейса.
+    ...(line.strut ? fontStyle(line.strut) : {}),
     left: `${String(line.leftPx)}px`,
     top: `${String(line.topPx)}px`,
     height: `${String(line.heightPx)}px`,

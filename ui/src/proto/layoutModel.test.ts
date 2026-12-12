@@ -59,7 +59,11 @@ describe("lineSegments", () => {
   });
 
   it("мягкий перенос в конце фрагмента — дефис начертанием этого (предыдущего) фрагмента", () => {
-    const idx = indexParagraph({ id: "p", runs: [run("абв\u00AD"), run("где", true)] });
+    const idx = indexParagraph({
+      id: "p",
+      runs: [run("абв\u00AD"), run("где", true)],
+      strut: { layoutFamily: "PT Astra Serif", sizeHalfPt: 28, bold: false, italic: false },
+    });
     const segs = lineSegments(idx, 0, 4, true);
     expect(segs.map((s) => [s.kind, s.text, s.style.bold])).toEqual([
       ["text", "абв\u00AD", false],

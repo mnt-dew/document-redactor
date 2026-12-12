@@ -35,8 +35,13 @@ export function fixtureDocument(): ProtoLayoutDocument {
             italic: false,
           },
         ],
+        strut: { layoutFamily: "PT Astra Serif", sizeHalfPt: 28, bold: false, italic: false },
       },
-      { id: PARA_2, runs: [] },
+      {
+        id: PARA_2,
+        runs: [],
+        strut: { layoutFamily: "Liberation Sans", sizeHalfPt: 24, bold: false, italic: true },
+      },
     ],
     layout: {
       engineVersion: "0.1.0",

@@ -43,6 +43,19 @@ describe("ProtoLayoutView", () => {
     expect(nbsp?.style.wordSpacing).toBe("0px");
   });
 
+  it("у пустой строки шрифт блока (strut) задан из ядра, а не шрифт интерфейса", async () => {
+    const load = () => Promise.resolve(fixtureDocument());
+    const { container } = render(<ProtoLayoutView initial={DEFAULT_PARAMS} load={load} />);
+    await screen.findByLabelText("Страница 2");
+    const empty = container.querySelector<HTMLElement>('[data-line-key="1:0"]');
+    expect(empty?.style.fontFamily).toContain("RDK Liberation Sans");
+    expect(parseFloat(empty?.style.fontSize ?? "")).toBeCloseTo(16, 3); // 12 пт
+    expect(empty?.style.fontStyle).toBe("italic");
+    expect(empty?.style.fontWeight).toBe("400");
+    const first = container.querySelector<HTMLElement>('[data-line-key="0:0"]');
+    expect(first?.style.fontFamily).toContain("RDK PT Astra Serif");
+  });
+
   it("K6: масштаб меняет только transform страницы, строки те же", async () => {
     const load = () => Promise.resolve(fixtureDocument());
     const { container } = render(<ProtoLayoutView initial={DEFAULT_PARAMS} load={load} />);

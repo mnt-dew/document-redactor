@@ -15,7 +15,9 @@
 use ts_rs::{Config, ExportError, TS};
 
 use crate::commands::app_info::{AppInfo, OsKind, WebviewEngine, WebviewInfo};
-use crate::commands::proto_layout::{ProtoDocument, ProtoLayoutDocument, ProtoParagraph, ProtoRun};
+use crate::commands::proto_layout::{
+    ProtoDocument, ProtoFont, ProtoLayoutDocument, ProtoParagraph, ProtoRun,
+};
 use crate::commands::{APP_COMMANDS, PROTO_COMMANDS};
 use crate::error::{CoreError, ErrorCode};
 use rdk_layout::{LayoutResult, LineBox, PageGeometry, PageLayout, Timings};
@@ -59,6 +61,7 @@ pub fn render() -> Result<Vec<GeneratedFile>, ContractError> {
         type_file::<PageGeometry>(&cfg)?,
         type_file::<PageLayout>(&cfg)?,
         type_file::<ProtoDocument>(&cfg)?,
+        type_file::<ProtoFont>(&cfg)?,
         type_file::<ProtoLayoutDocument>(&cfg)?,
         type_file::<ProtoParagraph>(&cfg)?,
         type_file::<ProtoRun>(&cfg)?,

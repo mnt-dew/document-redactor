@@ -61,9 +61,10 @@
   color: var(--color-page-text);
 }
 
-/* Строка: позиция, высота и word-spacing — из LineBox. Кегль строки 0: высоту строки
-   задаёт line-height, а базовая линия получается по модели CSS (половина интерлиньяжа
-   сверху) — так же считает ядро (engine.rs, line_metrics). */
+/* Строка: позиция, высота и word-spacing — из LineBox; шрифт блока (strut) — шрифт абзаца
+   по умолчанию из ядра (ProtoPages.tsx). Высоту строки задаёт line-height, базовая линия
+   получается по модели CSS (половина интерлиньяжа сверху) — так же считает ядро (engine.rs,
+   line_metrics). font-size: 0 — только запасной вариант, если strut не задан. */
 .proto-line {
   position: absolute;
   margin: 0;
