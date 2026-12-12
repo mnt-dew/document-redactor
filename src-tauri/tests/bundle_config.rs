@@ -37,7 +37,9 @@ fn windows_targets_and_installers() {
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    assert!(targets.contains(&"nsis") && targets.contains(&"msi"));
+    // Базовая конфигурация — только Windows; пакеты Linux задаются в
+    // `tauri.<distro>.conf.json` (ADR-0004 п. 5, S0-10).
+    assert_eq!(targets, ["nsis", "msi"]);
 
     let windows = &bundle["windows"];
     // NFR-4: установка для текущего пользователя без прав администратора или для всех.

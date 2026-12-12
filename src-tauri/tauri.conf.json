@@ -31,7 +31,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi", "deb", "rpm"],
+    "targets": ["nsis", "msi"],
     "publisher": "Редакция",
     "copyright": "© 2026 Редакция",
     "category": "Productivity",

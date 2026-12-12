@@ -80,4 +80,42 @@ describe("AboutDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(2);
     await screen.findByText("PT Astra Serif 1.003");
   });
+
+  it("держит фокус внутри окна: Tab и Shift+Tab переходят по кругу", async () => {
+    renderDialog();
+    await screen.findByText("PT Astra Serif 1.003");
+    const close = screen.getByRole("button", { name: "Закрыть" });
+    const summaries = screen.getAllByText("Текст лицензии");
+    const first = summaries[0];
+    expect(first).toBeDefined();
+    if (!first) return;
+    // С последнего элемента («Закрыть») Tab ведёт на первый.
+    close.focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(first).toHaveFocus();
+    // С первого Shift+Tab ведёт на последний.
+    fireEvent.keyDown(window, { key: "Tab", shiftKey: true });
+    expect(close).toHaveFocus();
+    // Фокус вне окна возвращается в окно.
+    close.blur();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(first).toHaveFocus();
+  });
+
+  it("возвращает фокус на исходный элемент после закрытия", () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const { unmount } = render(
+      <AboutDialog
+        onClose={vi.fn()}
+        loadAppInfo={() => Promise.resolve(INFO)}
+        loadFontLicenses={() => new Promise(() => undefined)}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Закрыть" })).toHaveFocus();
+    unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
 });

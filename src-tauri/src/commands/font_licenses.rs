@@ -65,17 +65,22 @@ pub struct FontLicense {
     pub text: String,
 }
 
-/// Ответ `font_licenses`: поставляемые шрифты в порядке [`FONT_LICENSES`].
+/// Ответ `font_licenses`: поставляемые шрифты в порядке [`FONT_LICENSES`]. Чтение файлов
+/// идёт в пуле блокирующих задач, а не в потоке асинхронного рантайма или главном потоке.
 #[tauri::command]
-pub fn font_licenses<R: tauri::Runtime>(
+pub async fn font_licenses<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Result<Vec<FontLicense>, CoreError> {
     use tauri::Manager;
-    let result = app
-        .path()
-        .resource_dir()
-        .map_err(|_| not_found())
-        .and_then(|dir| read_all(&dir.join(RESOURCE_DIR)));
+    let result = match app.path().resource_dir() {
+        Ok(dir) => {
+            let dir = dir.join(RESOURCE_DIR);
+            tauri::async_runtime::spawn_blocking(move || read_all(&dir))
+                .await
+                .unwrap_or_else(|_| Err(CoreError::internal()))
+        }
+        Err(_) => Err(not_found()),
+    };
     super::traced("font_licenses", result)
 }
 
@@ -192,6 +197,30 @@ mod tests {
         bundled.sort();
         licensed.sort();
         assert_eq!(bundled, licensed);
+    }
+
+    /// Версии и гарнитуры в `FONT_LICENSES` совпадают с заголовками разделов
+    /// `assets/fonts/LICENSES.md` (например, «## PT Astra Serif 1.003»): при замене шрифта
+    /// расхождение ловится здесь.
+    #[test]
+    fn versions_match_licenses_md() {
+        let md = std::fs::read_to_string(assets().join("LICENSES.md")).unwrap();
+        let headings: Vec<&str> = md
+            .lines()
+            .filter_map(|l| l.strip_prefix("## "))
+            .map(str::trim)
+            .collect();
+        for spec in FONT_LICENSES {
+            let found = headings.iter().any(|h| {
+                h.ends_with(&format!(" {}", spec.version))
+                    && spec.families.iter().all(|f| h.contains(f))
+            });
+            assert!(
+                found,
+                "{:?} {}: нет такого раздела в LICENSES.md ({headings:?})",
+                spec.families, spec.version
+            );
+        }
     }
 
     #[test]

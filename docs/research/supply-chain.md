@@ -85,3 +85,16 @@ ADR разрешает сетевые клиенты в `rdk-ai`. Сейчас �
 ## Дубликаты версий (предупреждения)
 
 `getrandom`, `miniz_oxide`, `syn`, `system-deps`, `windows-link`, `windows-sys` — по две версии, приходят через Tauri и его зависимости. Не ошибка; пересматривать при обновлении Tauri.
+
+## Загрузки при сборке пакетов Windows (S0-09)
+
+При сборке установщиков (`scripts/bundle-windows.ps1`) CLI Tauri скачивает инструменты в `%LOCALAPPDATA%\tauri`. Сеть нужна только машине сборки; в установщик и приложение сетевой код не добавляется.
+
+| Что | Откуда | Чем защищено |
+|---|---|---|
+| NSIS 3.13 | github.com/tauri-apps/binary-releases | хэш SHA-1 зашит в `@tauri-apps/cli` 2.13.0 (проверено в бинарнике CLI: `DB14F8AF…5E09B8E`), версия CLI закреплена `pnpm-lock.yaml` |
+| nsis_tauri_utils 0.6.1 | github.com/tauri-apps/nsis-tauri-utils | хэш зашит в CLI (`83AEDE92…D94DB96`), то же закрепление |
+| WiX 3.14.1 | github.com/wixtoolset/wix3 | SHA-256 зашит в CLI (`6ac824e1…2ff43d31`), то же закрепление |
+| Bootstrapper WebView2 (`MicrosoftEdgeWebview2Setup.exe`, встраивается в .exe и .msi) | go.microsoft.com/fwlink/p/?LinkId=2124703 | хэша нет (файл обновляется Microsoft). `bundle-windows.ps1` после сборки проверяет подпись Authenticode: `Status = Valid`, подписант `CN=Microsoft Corporation`, иначе сборка считается упавшей |
+
+Оценка риска: для NSIS, nsis_tauri_utils и WiX подмена файла на сервере ловится хэшем; обновление хэшей возможно только вместе со сменой версии `@tauri-apps/cli` (видно в diff lock-файла). Для bootstrapper WebView2 остаточный риск — подписанный Microsoft, но другой файл (например, новая версия); приемлемо, так как bootstrapper только скачивает и ставит WebView2 Runtime от Microsoft. При сборке 12.12.2026 SHA-256 bootstrapper — `aa0d34bc63ae42c4f6164c2ee6ecfdf573004a2d073234ef23394a8d8ada2577`. Готовые установщики не подписываются (ADR-0004 п. 7); скрипт печатает их SHA-256 для сверки при передаче заказчику.

@@ -37,6 +37,26 @@ function useLoad<T>(load: () => Promise<T>, fallback: string): Load<T> {
   return state;
 }
 
+const FOCUSABLE =
+  'button:not([disabled]), summary, a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Ловушка фокуса: Tab с последнего элемента — на первый, Shift+Tab с первого — на последний. */
+export function trapTab(e: KeyboardEvent, container: HTMLElement): void {
+  const items = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE));
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (!first || !last) return;
+  const active = document.activeElement;
+  const inside = active instanceof Node && container.contains(active);
+  if (e.shiftKey && (!inside || active === first)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && (!inside || active === last)) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 export function AboutDialog({
   onClose,
   loadAppInfo = defaultLoadAppInfo,
@@ -45,21 +65,32 @@ export function AboutDialog({
   const info = useLoad(loadAppInfo, "Ядро недоступно");
   const licenses = useLoad(loadFontLicenses, "Не удалось получить тексты лицензий шрифтов");
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
+  // Модальное окно (aria-modal): фокус при открытии — на «Закрыть», Tab и Shift+Tab не
+  // выходят за пределы окна, Esc закрывает, после закрытия фокус возвращается назад.
+  // Нативный <dialog> + showModal() не используется: в jsdom (Vitest) его нет.
   useEffect(() => {
+    const previous = document.activeElement;
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+      } else if (e.key === "Tab" && dialogRef.current) {
+        trapTab(e, dialogRef.current);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
+      if (previous instanceof HTMLElement) previous.focus();
     };
   }, [onClose]);
 
   return (
     <div className="modal-backdrop">
       <div
+        ref={dialogRef}
         className="modal about-dialog"
         role="dialog"
         aria-modal="true"

@@ -4,26 +4,48 @@
 # compile_error, src-tauri/src/lib.rs). Сборки на этапе 0 не подписываются (ADR-0004 п. 7).
 # При первом запуске CLI Tauri скачивает NSIS, WiX и bootstrapper WebView2 в
 # %LOCALAPPDATA%\tauri — нужен доступ в интернет на машине сборки (не у пользователя).
-# В конце печатает пути и размеры .exe и .msi; код выхода 1 при ошибке.
+# Оценка риска этих загрузок — docs/research/supply-chain.md, раздел о пакетах Windows.
+# В конце печатает пути, размеры и SHA-256 .exe и .msi; код выхода 1 при ошибке.
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
+
+function Stop-Bundle([string]$Message) {
+    Write-Host "!!! УПАЛО: $Message" -ForegroundColor Red
+    exit 1
+}
 
 $bundleDir = Join-Path (Get-Location) 'target\release\bundle'
 # Старые установщики удаляются, чтобы в выводе были только файлы этой сборки.
 foreach ($sub in 'nsis', 'msi') {
     $dir = Join-Path $bundleDir $sub
-    if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+    if (Test-Path $dir) {
+        try { Remove-Item -Recurse -Force $dir -ErrorAction Stop }
+        catch { Stop-Bundle "не удалось удалить старые установщики ($dir): $_" }
+    }
 }
 
 Write-Host '=== pnpm install'
 pnpm -C ui install --frozen-lockfile
-if ($LASTEXITCODE -ne 0) { Write-Host '!!! УПАЛО: pnpm install' -ForegroundColor Red; exit 1 }
+if ($LASTEXITCODE -ne 0) { Stop-Bundle 'pnpm install' }
 
 Write-Host '=== pnpm tauri build (nsis, msi)'
-# 'nsis,msi' в кавычках: иначе PowerShell передаст массив. Первый '--' съедает pnpm, второй
-# отделяет аргументы cargo (--locked, ADR-0004 п. 2).
-pnpm -C ui tauri build --bundles 'nsis,msi' -- -- --locked
-if ($LASTEXITCODE -ne 0) { Write-Host '!!! УПАЛО: pnpm tauri build' -ForegroundColor Red; exit 1 }
+# 'nsis,msi' в кавычках, иначе PowerShell передаст массив. '--' тоже в кавычках: без них
+# PowerShell съедает его при вызове pnpm.ps1. Всё после '--' Tauri передаёт cargo
+# (--locked, ADR-0004 п. 2); --verbose печатает команду cargo — в ней должен быть --locked.
+pnpm -C ui tauri build --verbose --bundles 'nsis,msi' '--' '--locked'
+if ($LASTEXITCODE -ne 0) { Stop-Bundle 'pnpm tauri build' }
+
+# Цепочка поставок: bootstrapper WebView2 Tauri скачивает без закреплённого хэша (он
+# меняется на стороне Microsoft), поэтому проверяется подпись Authenticode Microsoft.
+Write-Host '=== подпись bootstrapper WebView2'
+$bootstrapper = Join-Path $env:LOCALAPPDATA 'tauri\MicrosoftEdgeWebview2Setup.exe'
+if (-not (Test-Path $bootstrapper)) { Stop-Bundle "нет файла $bootstrapper" }
+$sig = Get-AuthenticodeSignature -FilePath $bootstrapper
+$subject = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '' }
+Write-Host "  Status: $($sig.Status); подписант: $subject"
+if ($sig.Status -ne 'Valid' -or $subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)') {
+    Stop-Bundle 'подпись bootstrapper WebView2 недействительна или не Microsoft Corporation'
+}
 
 $files = @(
     Get-ChildItem -Path (Join-Path $bundleDir 'nsis') -Filter '*.exe' -ErrorAction SilentlyContinue
@@ -31,14 +53,13 @@ $files = @(
 )
 $exe = @($files | Where-Object Extension -eq '.exe')
 $msi = @($files | Where-Object Extension -eq '.msi')
-if ($exe.Count -eq 0 -or $msi.Count -eq 0) {
-    Write-Host '!!! Установщики не найдены в target\release\bundle' -ForegroundColor Red
-    exit 1
-}
+if ($exe.Count -eq 0 -or $msi.Count -eq 0) { Stop-Bundle 'установщики не найдены в target\release\bundle' }
 
 Write-Host ''
 Write-Host 'УСТАНОВЩИКИ СОБРАНЫ' -ForegroundColor Green
 foreach ($f in $files) {
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $f.FullName).Hash.ToLowerInvariant()
     Write-Host ("  {0}  ({1:N1} МБ)" -f $f.FullName, ($f.Length / 1MB))
+    Write-Host "    SHA-256: $hash"
 }
 exit 0
