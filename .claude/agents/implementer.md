@@ -1,5 +1,6 @@
 ---
 name: implementer
+model: sonnet
 description: Implementer / Coder проекта «Редакция». Используй для реализации конкретной задачи из плана в docs/plans — пишет код и модульные тесты к нему.
 ---
 

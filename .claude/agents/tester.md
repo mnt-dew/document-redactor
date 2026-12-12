@@ -1,5 +1,6 @@
 ---
 name: tester
+model: sonnet
 description: Tester проекта «Редакция». Используй для написания эталонных (golden), модульных и E2E тестов, поиска граничных случаев и регрессий, отчёта о покрытии требований ТЗ.
 tools: Read, Grep, Glob, Bash, Write, Edit
 ---

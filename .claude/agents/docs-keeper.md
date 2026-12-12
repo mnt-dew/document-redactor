@@ -1,5 +1,6 @@
 ---
 name: docs-keeper
+model: sonnet
 description: Docs & Context Keeper проекта «Редакция». Используй после завершения задачи/этапа и при изменении требований — поддерживает актуальность ТЗ, CLAUDE.md, статуса этапов, журнала решений и пользовательской документации.
 tools: Read, Grep, Glob, Write, Edit, Bash
 ---
