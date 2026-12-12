@@ -38,8 +38,10 @@
 
 - S0-12 — формат каталога эталонов: `tests/golden/README.md` (структура папки, `expected.txt` побайтно, `settings.json` с `rule`/`norm`, обезличивание, запрет на `docs/client-samples/`). Сами эталоны — с этапов 1 и 4.
 
+- S0-08, часть `check` — `.github/workflows/check.yml` (коммит 18fcb8a): `scripts/check.ps1` на windows-latest и `scripts/check.sh` на ubuntu-latest, actions закреплены по SHA, кэш cargo и pnpm. **Зелёный прогон на `develop`** (12.12.2026). Риск R-8 снят: GitHub и Actions работают с репозиторием в формате SHA-256. Осталось: `bundle-windows` (после S0-09), `bundle-linux` (после S0-10).
+
 **Следующие (по порядку):**
-1. S0-08 (первым шагом — проверка push на GitHub, R-8), S0-09, S0-11 (Windows-часть), затем S0-13.
+1. S0-09, S0-11 (Windows-часть), затем S0-13. После S0-09 — задание `bundle-windows` в CI (S0-08).
 
 **Отложено до появления ВМ Linux:** прогон `scripts/check.sh`, S0-10, S0-25, S0-30, S0-31, S0-33, Linux-часть S0-11 и S0-32, проверка K2.
 
@@ -57,7 +59,6 @@ Rust 1.100.1 (+ cargo-deny 0.22.3, cargo-audit 0.23.0), Node 26, pnpm 12.29 (ч�
 ## Отложенные замечания ревью
 - **М-6** — `default-features` у tauri: проверить на Linux.
 - **М-14** — идентификатор приложения `ru.redakcia.desktop` временный; спросить заказчика до первого пакета (S0-09).
-- **R-8** — репозиторий в формате SHA-256: первым шагом S0-08 проверить push на GitHub.
 - **S0-23, замечания 4 и 8 (на этап 2)** — отдельный мьютекс на каждый сеанс раскладки вместо общего; не хранить текст абзацев в кэше shaping дважды (`LayoutSession`).
 - **В-2** — релизная сборка только через `pnpm tauri build`; защита `compile_error` для обычного `cargo build --release` уже есть.
 
