@@ -26,7 +26,7 @@
 - S0-05 — контракт ядро ↔ интерфейс: типы TS генерируются из Rust (ts-rs) в `ui/src/core/generated/`, сверка в `cargo test` (`export_bindings`), список команд `names.rs` → `commands.json` ↔ `api.ts` (Vitest), регистрация и capabilities проверяются тестами.
 - S0-06 — цепочка поставок: `deny.toml` (лицензии, только crates.io, Tauri только в оболочке и WebView-библиотеки — только внутри Tauri, сеть запрещена везде до этапа 9), `cargo audit`, `pnpm audit --prod` — чисто. Отчёт `docs/research/supply-chain.md`.
 
-- S0-07 — проверки: `scripts/check.ps1` / `scripts/check.sh` (14 шагов, в конце список упавших), `tools/check-arch` — связи crates по таблице плана п. 2.1 (с `tools/*`), `forbid(unsafe_code)` в корневых файлах, запрет `std::net` и пр. вне `rdk-ai`. **Готово на Windows, ждёт Linux-прогона `check.sh`.**
+- S0-07 — проверки: `scripts/check.ps1` / `scripts/check.sh` (14 шагов, в конце список упавших), `tools/check-arch` — связи crates по таблице плана п. 2.1 (с `tools/*`), `forbid(unsafe_code)` в корневых файлах, запрет `std::net` и пр. вне `rdk-ai`. **Готово; `check.sh` проходит на чистом клоне в CI (ubuntu-latest).**
 
 - S0-22 — постраничный вид и геометрическая самопроверка (`ui/src/proto/`, команда `proto_layout_open`; коммит 3959001). Прототипы этапа 0 — только под feature `proto` (её включает `pnpm tauri dev`), в релиз не попадают. Самопроверка в WebView2 пройдена 12.12.2026 (K1, K6, 0 расхождений). **Ждёт сверки высоты строки с Word** (ручная, заказчик) — порядок в `docs/research/layout-p1.md`.
 
@@ -43,7 +43,7 @@
 **Следующие (по порядку):**
 1. S0-09, S0-11 (Windows-часть), затем S0-13. После S0-09 — задание `bundle-windows` в CI (S0-08).
 
-**Отложено до появления ВМ Linux:** прогон `scripts/check.sh`, S0-10, S0-25, S0-30, S0-31, S0-33, Linux-часть S0-11 и S0-32, проверка K2.
+**Отложено до появления ВМ Linux:** S0-10, S0-25, S0-30, S0-31, S0-33, Linux-часть S0-11 и S0-32, проверка K2.
 
 ## ADR
 | ADR | Тема | Статус |
