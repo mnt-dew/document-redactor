@@ -53,14 +53,25 @@
   position: absolute;
   left: 0;
   top: 0;
-  margin: 0;
-  padding: 0;
   white-space: pre;
   text-align: left;
   text-indent: 0;
   letter-spacing: 0;
   word-spacing: 0;
   text-transform: none;
+  /* Абзацы вне экрана браузер не раскладывает и не рисует: на документе в 100+ страниц
+     это вдвое сокращает работу браузера на каждое нажатие (замер K3, S0-23). Содержимое
+     обрезается по рамке абзаца (paint containment), поэтому рамка шире поля на 8 px слева и
+     справа — для выносных элементов курсива; margin возвращает текст на место (box-sizing:
+     content-box — ширина содержимого ровно ширина поля). По вертикали рамка не расширяется:
+     иначе соседние абзацы перекрылись бы и щелчок по низу строки попадал бы в следующий
+     абзац; строка по высоте вмещает ascent и descent шрифта. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 24px;
+  box-sizing: content-box;
+  width: 100%;
+  padding: 0 8px;
+  margin: 0 -8px;
 }
 
 .pl-editor strong {

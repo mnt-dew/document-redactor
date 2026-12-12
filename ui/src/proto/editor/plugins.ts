@@ -6,6 +6,7 @@ import { keymap } from "prosemirror-keymap";
 import type { Node as PmNode } from "prosemirror-model";
 import { type Command, EditorState, Plugin, PluginKey, type Transaction } from "prosemirror-state";
 import { DecorationSet } from "prosemirror-view";
+import { caretKeys } from "./caret";
 import { addProvisional } from "./decorations";
 import { uuidV4 } from "./docModel";
 import type { PlacedLine } from "./layoutStore";
@@ -104,10 +105,12 @@ export function editorPlugins(
   initial: DecorationSet,
   lines?: () => ReadonlyMap<string, readonly PlacedLine[]>,
 ): Plugin[] {
+  const noLines = new Map<string, readonly PlacedLine[]>();
   return [
     layoutPlugin(initial, lines),
     uniqueIdsPlugin,
     history(),
+    keymap(caretKeys(lines ?? (() => noLines))),
     keymap({
       "Mod-z": undo,
       "Mod-y": redo,

@@ -117,6 +117,44 @@ describe("buildDecorations / updateDecorations", () => {
     expect(paragraphAttrs(first).id).toBe(PARA_1);
   });
 
+  it("абзац, который только сдвинулся, получает новую декорацию узла, виджеты — прежние", () => {
+    const { doc, lines } = setup();
+    const previous = buildDecorations(doc, lines);
+    const { node, pos } = nodeAt(doc, 0);
+    const end = pos + node.nodeSize;
+    const own = (set: typeof previous) => set.find(pos, end).filter((d) => d.to <= end);
+    // Строка добавилась выше: все строки абзаца ниже на 20 px.
+    const shifted = new Map(lines);
+    shifted.set(
+      PARA_1,
+      (lines.get(PARA_1) ?? []).map((l) => ({
+        ...l,
+        topPx: l.topPx + 20,
+        baselinePx: l.baselinePx + 20,
+        bottomPx: l.bottomPx + 20,
+      })),
+    );
+    const next = updateDecorations(doc, shifted, new Set([PARA_1]), () => true, previous);
+    const before = own(previous);
+    const after = own(next);
+    expect(after).toHaveLength(before.length);
+    const isNode = (d: (typeof before)[number]) => d.from === pos && d.to === end;
+    // Виджеты и word-spacing — прежние (те же функции toDOM: ProseMirror их не перерисует;
+    // find() копирует декорации, поэтому сравнение по содержимому).
+    expect(after.filter((d) => !isNode(d))).toEqual(before.filter((d) => !isNode(d)));
+    const top = (d: (typeof before)[number] | undefined) =>
+      (d as unknown as { type: { attrs: { style: string } } } | undefined)?.type.attrs.style;
+    expect(top(after.find(isNode))).not.toBe(top(before.find(isNode)));
+    // Если изменились и переносы, абзац перестраивается полностью.
+    const moved = new Map(shifted);
+    moved.set(
+      PARA_1,
+      (shifted.get(PARA_1) ?? []).map((l) => ({ ...l, offsetPx: l.offsetPx + 1 })),
+    );
+    const rebuilt = own(updateDecorations(doc, moved, new Set([PARA_1]), () => true, previous));
+    expect(rebuilt.filter((d) => !isNode(d))).not.toEqual(before.filter((d) => !isNode(d)));
+  });
+
   it("новый абзац без раскладки встаёт под предыдущим, а не в начало документа", () => {
     const { doc, lines } = setup();
     let state = createEditorState(doc, buildDecorations(doc, lines), () => lines);

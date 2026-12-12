@@ -38,6 +38,17 @@ panic = "deny"
 dbg_macro = "deny"
 print_stdout = "deny"
 
+# Режим разработки (`pnpm tauri dev`, `cargo test`): зависимости и раскладка собираются с
+# оптимизацией, код приложения — без неё (быстрая пересборка, отладка). Без этого пересчёт
+# абзаца и сериализация ответа в debug-сборке занимают десятки миллисекунд и замер задержки
+# ввода K3 в режиме разработки не показателен (S0-23, docs/research/layout-p1.md). Проверки
+# переполнения (overflow-checks) и debug_assert остаются включёнными.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev.package.rdk-layout]
+opt-level = 2
+
 [profile.release]
 codegen-units = 1
 lto = true

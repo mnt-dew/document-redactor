@@ -82,10 +82,13 @@ interface Samples {
   core: number[];
   roundTrip: number[];
   apply: number[];
+  queue: number[];
+  frame: number[];
+  changedPages: number[];
 }
 
 function emptySamples(): Samples {
-  return { input: [], core: [], roundTrip: [], apply: [] };
+  return { input: [], core: [], roundTrip: [], apply: [], queue: [], frame: [], changedPages: [] };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -274,14 +277,18 @@ export function ProtoEditorView({ initial, api = DEFAULT_API }: ProtoEditorViewP
       );
       view.dispatch(setLayoutDecorations(view.state, set));
       const samples = samplesRef.current;
-      samples.apply.push(performance.now() - t0);
+      const applied = performance.now();
+      samples.apply.push(applied - t0);
       samples.core.push(r.delta.timings.totalUs / 1000);
       samples.roundTrip.push(r.roundTripMs);
+      samples.changedPages.push(r.delta.changedPages.length);
       setPageCount(r.delta.pageCount);
       if (r.inputs.length > 0) {
+        for (const t of r.inputs) samples.queue.push(r.sentAt - t);
         // Кадр, в котором браузер нарисует новую раскладку.
         requestAnimationFrame(() => {
           const now = performance.now();
+          samples.frame.push(now - applied);
           for (const t of r.inputs) samples.input.push(now - t);
           scheduleStats();
         });

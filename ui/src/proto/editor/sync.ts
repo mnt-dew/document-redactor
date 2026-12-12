@@ -21,6 +21,8 @@ export interface SyncResult {
   inputs: number[];
   /** Время от отправки до ответа, мс. */
   roundTripMs: number;
+  /** Момент отправки запроса (performance.now()): ожидание нажатий до отправки — для отчёта. */
+  sentAt: number;
   /** Абзацев в запросе. */
   upserted: number;
 }
@@ -99,6 +101,7 @@ export class LayoutSync {
             stale,
             inputs: stale ? [] : inputs,
             roundTripMs: now() - started,
+            sentAt: started,
             upserted: patch.upsert.length,
           });
         } catch (e: unknown) {

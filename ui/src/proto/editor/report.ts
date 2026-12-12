@@ -19,6 +19,12 @@ export interface LatencySamples {
   roundTrip: readonly number[];
   /** Применение ответа в интерфейсе (дельта, декорации), мс. */
   apply: readonly number[];
+  /** От нажатия до отправки запроса, который его показал (ожидание запроса в полёте), мс. */
+  queue: readonly number[];
+  /** От конца применения ответа до кадра, мс. */
+  frame: readonly number[];
+  /** Изменённых страниц в ответе ядра. */
+  changedPages: readonly number[];
 }
 
 export interface InputReport {
@@ -33,6 +39,9 @@ export interface InputReport {
   core: Percentiles;
   roundTrip: Percentiles;
   apply: Percentiles;
+  queue: Percentiles;
+  frame: Percentiles;
+  changedPages: Percentiles;
   requests: number;
   staleResponses: number;
   geometry: GeometryResult | null;
@@ -63,6 +72,9 @@ export function buildInputReport(args: {
     core: summarize(args.samples.core),
     roundTrip: summarize(args.samples.roundTrip),
     apply: summarize(args.samples.apply),
+    queue: summarize(args.samples.queue),
+    frame: summarize(args.samples.frame),
+    changedPages: summarize(args.samples.changedPages),
     requests: args.requests,
     staleResponses: args.staleResponses,
     geometry: args.geometry,

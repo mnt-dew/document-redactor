@@ -20,7 +20,15 @@ import type { PlacedLine } from "./layoutStore";
 import { paragraphAttrs } from "./schema";
 
 /** Символы принудительного разрыва строки (как is_forced_break в engine.rs). */
-const FORCED_BREAKS = new Set(["\n", "\r", "\u000B", "\u000C", "\u0085", " ", " "]);
+export const FORCED_BREAKS: ReadonlySet<string> = new Set([
+  "\n",
+  "\r",
+  "\u000B",
+  "\u000C",
+  "\u0085",
+  " ",
+  " ",
+]);
 
 /** Шрифт CSS. */
 export interface CssFont {
@@ -210,29 +218,57 @@ function breakKey(b: BreakSpec): string {
   return `b|${b.br ? "1" : "0"}|${px(b.offsetPx)}|${px(b.risePx)}|${f}`;
 }
 
-/** Спецификация декорации узла абзаца: по ней временно ставится следующий новый абзац. */
+/**
+ * Спецификация декорации узла абзаца: по ней временно ставится следующий новый абзац, а по
+ * `node` и `shape` видно, что абзац при новой раскладке только сдвинулся по вертикали.
+ */
 export interface ParaDecoSpec {
   kind: "para";
   bottomPx: number;
+  /** Узел абзаца, для которого построены декорации. */
+  node: PmNode | null;
+  /** Ключ строк абзаца без положения на ленте (переносы, распорки, интервалы). */
+  shape: string;
+}
+
+/** Ключ строк абзаца относительно его начала: всё, кроме верха абзаца на ленте. */
+export function shapeKey(spec: ParagraphSpec): string {
+  const parts = [px(spec.lineHeightPx), fontCss(spec.font)];
+  for (const b of spec.breaks) parts.push(`${String(b.pos - spec.pos)}${breakKey(b)}`);
+  for (const h of spec.hyphens) parts.push(`h${String(h.pos - spec.pos)}`);
+  for (const w of spec.spacing) {
+    parts.push(`w${String(w.from - spec.pos)}-${String(w.to - spec.pos)}:${px(w.wordSpacingPx)}`);
+  }
+  return parts.join(";");
 }
 
 function isParaSpec(spec: unknown): spec is ParaDecoSpec {
   return typeof spec === "object" && spec !== null && (spec as { kind?: unknown }).kind === "para";
 }
 
+/** Декорация узла абзаца: положение на ленте, высота строки, шрифт. */
+function paraDecoration(
+  spec: ParagraphSpec,
+  bottomPx: number,
+  node: PmNode | null,
+  shape: string,
+): Decoration {
+  const nodeSpec: ParaDecoSpec = { kind: "para", bottomPx, node, shape };
+  return Decoration.node(
+    spec.pos,
+    spec.end,
+    { style: `top:${px(spec.topPx)};line-height:${px(spec.lineHeightPx)};${fontCss(spec.font)}` },
+    nodeSpec,
+  );
+}
+
 /** Декорации ProseMirror по данным абзаца. */
-export function specDecorations(spec: ParagraphSpec, bottomPx: number): Decoration[] {
-  const nodeSpec: ParaDecoSpec = { kind: "para", bottomPx };
-  const out: Decoration[] = [
-    Decoration.node(
-      spec.pos,
-      spec.end,
-      {
-        style: `top:${px(spec.topPx)};line-height:${px(spec.lineHeightPx)};${fontCss(spec.font)}`,
-      },
-      nodeSpec,
-    ),
-  ];
+export function specDecorations(
+  spec: ParagraphSpec,
+  bottomPx: number,
+  node: PmNode | null = null,
+): Decoration[] {
+  const out: Decoration[] = [paraDecoration(spec, bottomPx, node, shapeKey(spec))];
   for (const b of spec.breaks) {
     out.push(
       Decoration.widget(b.pos, () => breakDom(b), {
@@ -263,24 +299,27 @@ function ownDecorations(set: DecorationSet, from: number, to: number): Decoratio
   return set.find(from, to).filter((d) => d.from >= from && d.to <= to);
 }
 
+/** Декорация узла абзаца [from, to) (null — декораций нет). */
+function paraNodeDecoration(set: DecorationSet, from: number, to: number): Decoration | null {
+  return set.find(from, to, isParaSpec).find((d) => d.from === from && d.to === to) ?? null;
+}
+
 /** Низ абзаца по его декорации узла (null — декораций нет). */
 function decoratedBottom(set: DecorationSet, from: number, to: number): number | null {
-  const node = set.find(from, to, isParaSpec).find((d) => d.from === from && d.to === to);
-  const spec: unknown = node?.spec;
+  const spec: unknown = paraNodeDecoration(set, from, to)?.spec;
   return isParaSpec(spec) ? spec.bottomPx : null;
 }
 
-/** Данные и декорации абзаца с раскладкой ядра или временные (`own` нет). */
-function paragraphDecorations(
+/** Данные абзаца с раскладкой ядра или временные (`own` нет) и его нижний край. */
+function paragraphLayout(
   offset: number,
   node: PmNode,
   own: readonly PlacedLine[] | undefined,
   prevBottomPx: number,
-): Decoration[] {
+): { spec: ParagraphSpec; bottom: number } {
   const a = paragraphAttrs(node);
   const spec = paragraphSpec(offset, node, own, prevBottomPx + emuToPx(a.spaceBeforeEmu));
-  const bottom = specBottomPx(spec, own) + (own ? 0 : emuToPx(a.spaceAfterEmu));
-  return specDecorations(spec, bottom);
+  return { spec, bottom: specBottomPx(spec, own) + (own ? 0 : emuToPx(a.spaceAfterEmu)) };
 }
 
 /** Все декорации документа по раскладке (открытие документа). */
@@ -292,10 +331,9 @@ export function buildDecorations(
   let bottom = 0;
   doc.forEach((node, offset) => {
     const own = lines.get(paragraphAttrs(node).id);
-    const list = paragraphDecorations(offset, node, own, bottom);
-    decos.push(...list);
-    const spec: unknown = list[0]?.spec;
-    if (isParaSpec(spec)) bottom = spec.bottomPx;
+    const p = paragraphLayout(offset, node, own, bottom);
+    decos.push(...specDecorations(p.spec, p.bottom, node));
+    bottom = p.bottom;
   });
   return DecorationSet.create(doc, decos);
 }
@@ -322,11 +360,20 @@ export function updateDecorations(
     const id = paragraphAttrs(node).id;
     const end = offset + node.nodeSize;
     if (changed.has(id) && fresh(id, node)) {
+      const p = paragraphLayout(offset, node, lines.get(id), bottom);
+      bottom = p.bottom;
+      const shape = shapeKey(p.spec);
+      const old = paraNodeDecoration(previous, offset, end);
+      const oldSpec: unknown = old?.spec;
+      if (old && isParaSpec(oldSpec) && oldSpec.node === node && oldSpec.shape === shape) {
+        // Абзац не менялся и только сдвинулся (строка добавилась выше): виджеты и
+        // интервалы прежние, меняется только декорация узла (верх на ленте).
+        remove.push(old);
+        add.push(paraDecoration(p.spec, p.bottom, node, shape));
+        return;
+      }
       remove.push(...ownDecorations(previous, offset, end));
-      const list = paragraphDecorations(offset, node, lines.get(id), bottom);
-      add.push(...list);
-      const spec: unknown = list[0]?.spec;
-      if (isParaSpec(spec)) bottom = spec.bottomPx;
+      add.push(...specDecorations(p.spec, p.bottom, node));
       return;
     }
     if (changed.has(id)) skipped?.add(id);
@@ -398,7 +445,7 @@ export function addProvisional(
       const spec = paragraphSpec(pos, node, undefined, top);
       const bottom = specBottomPx(spec, undefined) + emuToPx(a.spaceAfterEmu);
       added.set(pos, bottom);
-      add.push(...specDecorations(spec, bottom));
+      add.push(...specDecorations(spec, bottom, node));
       return false;
     });
   }
