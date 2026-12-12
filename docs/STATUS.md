@@ -38,14 +38,14 @@
 
 - S0-12 — формат каталога эталонов: `tests/golden/README.md` (структура папки, `expected.txt` побайтно, `settings.json` с `rule`/`norm`, обезличивание, запрет на `docs/client-samples/`). Сами эталоны — с этапов 1 и 4.
 
-- S0-08, часть `check` — `.github/workflows/check.yml` (коммит 18fcb8a): `scripts/check.ps1` на windows-latest и `scripts/check.sh` на ubuntu-latest, actions закреплены по SHA, кэш cargo и pnpm. **Зелёный прогон на `develop`** (12.12.2026). Риск R-8 снят: GitHub и Actions работают с репозиторием в формате SHA-256. Осталось: `bundle-windows` (после S0-09), `bundle-linux` (после S0-10).
+- S0-08, часть `check` — `.github/workflows/check.yml` (коммит 18fcb8a): `scripts/check.ps1` на windows-latest и `scripts/check.sh` на ubuntu-latest, actions закреплены по SHA, кэш cargo и pnpm. **Зелёный прогон на `develop`** (12.12.2026). Риск R-8 снят: GitHub и Actions работают с репозиторием в формате SHA-256. `bundle-windows` (коммит ff7e699) — зелёный, установщики в артефактах прогона. Осталось: `bundle-linux` (после S0-10).
 
 - М-14 решено заказчиком 12.12.2026: идентификатор приложения `ru.redakcia.desktop` — постоянный.
 
 - S0-09 — установщики Windows (коммиты 3a8a2c5, dcfe418, c9bf453, fa1f105; ревью пройдено, замечания исправлены). `scripts/bundle-windows.ps1`: NSIS только для текущего пользователя (`asInvoker`, без UAC; решение заказчика 12.12.2026, ADR-0004 п. 6), установка для всех — MSI. WebView2 — `embedBootstrapper` (подпись Microsoft проверяется скриптом). Окно «О программе» с лицензиями шрифтов (команда `font_licenses`). **На Windows принято** (ручная проверка заказчика 12.12.2026: установка, запуск, «О программе», удаление — NSIS и MSI).
 
 **Следующие (по порядку):**
-1. Задание `bundle-windows` в CI (S0-08), S0-11 (Windows-часть, в работе), S0-13.
+1. S0-11 (Windows-часть, на ревью), S0-13.
 
 **Отложено до появления ВМ Linux:** S0-10, S0-25, S0-30, S0-31, S0-33, Linux-часть S0-11 и S0-32, проверка K2.
 
