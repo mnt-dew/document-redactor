@@ -26,6 +26,12 @@ use rdk_layout::{
     Align, LayoutDelta, LayoutPatch, LayoutResult, LineBox, LineFont, PageGeometry, PageLayout,
     ParagraphInput, RunInput, Timings,
 };
+// Типы модели из контракта плана этапа 1, раздел 3.3 (S1-05), и вложенные в них.
+use rdk_model::{
+    CardLinks, CeId, CeKind, CeNumber, CeStatus, DocKind, DocRef, DocStatus, DocumentCard,
+    Highlight, InsertStyle, NumberFormat, NumberSeparator, NumberSource, NumberSuffix, NumberWord,
+    PartyExtract, PartyKind, RunProps, Underline, VertAlign,
+};
 
 /// Имя файла со списком команд в каталоге сгенерированных файлов.
 pub const COMMANDS_FILE: &str = "commands.json";
@@ -59,19 +65,38 @@ pub fn render() -> Result<Vec<GeneratedFile>, ContractError> {
     let mut files = vec![
         type_file::<Align>(&cfg)?,
         type_file::<AppInfo>(&cfg)?,
+        type_file::<CardLinks>(&cfg)?,
+        type_file::<CeId>(&cfg)?,
+        type_file::<CeKind>(&cfg)?,
+        type_file::<CeNumber>(&cfg)?,
+        type_file::<CeStatus>(&cfg)?,
         type_file::<CoreError>(&cfg)?,
+        type_file::<DocKind>(&cfg)?,
+        type_file::<DocRef>(&cfg)?,
+        type_file::<DocStatus>(&cfg)?,
+        type_file::<DocumentCard>(&cfg)?,
         type_file::<ErrorCode>(&cfg)?,
         type_file::<FontLicense>(&cfg)?,
+        type_file::<Highlight>(&cfg)?,
+        type_file::<InsertStyle>(&cfg)?,
         type_file::<LayoutDelta>(&cfg)?,
         type_file::<LayoutPatch>(&cfg)?,
         type_file::<LayoutResult>(&cfg)?,
         type_file::<LineBox>(&cfg)?,
         type_file::<LineFont>(&cfg)?,
+        type_file::<NumberFormat>(&cfg)?,
+        type_file::<NumberSeparator>(&cfg)?,
+        type_file::<NumberSource>(&cfg)?,
+        type_file::<NumberSuffix>(&cfg)?,
+        type_file::<NumberWord>(&cfg)?,
         type_file::<OsKind>(&cfg)?,
         type_file::<PageGeometry>(&cfg)?,
         type_file::<PageLayout>(&cfg)?,
         type_file::<ParagraphInput>(&cfg)?,
+        type_file::<PartyExtract>(&cfg)?,
+        type_file::<PartyKind>(&cfg)?,
         type_file::<RunInput>(&cfg)?,
+        type_file::<RunProps>(&cfg)?,
         type_file::<ProtoDocument>(&cfg)?,
         type_file::<ProtoFont>(&cfg)?,
         type_file::<ProtoLayoutDocument>(&cfg)?,
@@ -79,6 +104,8 @@ pub fn render() -> Result<Vec<GeneratedFile>, ContractError> {
         type_file::<ProtoPdfExport>(&cfg)?,
         type_file::<ProtoRun>(&cfg)?,
         type_file::<Timings>(&cfg)?,
+        type_file::<Underline>(&cfg)?,
+        type_file::<VertAlign>(&cfg)?,
         type_file::<WebviewEngine>(&cfg)?,
         type_file::<WebviewInfo>(&cfg)?,
         GeneratedFile {
