@@ -203,11 +203,14 @@ impl LayoutSession {
             }
         }
         let mut bytes = self.text_bytes;
+        let underflow = || LayoutError::Internal("неверный учёт объёма текста".to_owned());
         for id in &removed {
-            bytes -= self.entries.get(*id).map_or(0, |e| e.bytes);
+            let old = self.entries.get(*id).map_or(0, |e| e.bytes);
+            bytes = bytes.checked_sub(old).ok_or_else(underflow)?;
         }
         for (p, b) in patch.upsert.iter().zip(&upsert_bytes) {
-            bytes -= self.entries.get(&p.id).map_or(0, |e| e.bytes);
+            let old = self.entries.get(&p.id).map_or(0, |e| e.bytes);
+            bytes = bytes.checked_sub(old).ok_or_else(underflow)?;
             bytes = bytes.saturating_add(*b);
         }
         check_request_bytes(bytes)?;
@@ -491,10 +494,10 @@ mod tests {
             seed ^= seed << 17;
             (seed % n as u64) as usize
         };
-        for step in 0..40 {
+        for step in 0..60 {
             let i = next(req.paragraphs.len());
             let mut p = req.paragraphs[i].clone();
-            match step % 3 {
+            match step % 6 {
                 0 => p.runs.push(run(" вставка «текста» – и ещё")),
                 1 => {
                     if let Some(r) = p.runs.last_mut() {
@@ -502,7 +505,18 @@ mod tests {
                         r.text.truncate(keep);
                     }
                 }
-                _ => p.runs.insert(0, run("Начало ")),
+                2 => p.runs.insert(0, run("Начало ")),
+                // Свойства абзаца без изменения текста: выравнивание, интервалы, отступ
+                // (отступ меняет ключ кэша, остальное — только размещение строк).
+                3 => {
+                    p.align = [Align::Left, Align::Center, Align::Right, Align::Justify][next(4)];
+                }
+                4 => {
+                    p.line_spacing240 = [240, 276, 360][next(3)];
+                    p.space_before_emu = [0, 76_200, 152_400][next(3)];
+                    p.space_after_emu = [0, 76_200][next(2)];
+                }
+                _ => p.first_line_indent_emu = [0, 450_000, -360_000][next(3)],
             }
             req.paragraphs[i] = p.clone();
             let delta = s.update(&patch(vec![p], &[], None)).unwrap();

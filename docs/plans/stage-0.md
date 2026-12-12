@@ -135,7 +135,10 @@ export interface LineBox {
   widthEmu: Emu; heightEmu: Emu;
   extraWordSpacingEmu: Emu;               // добавка на каждый пробел U+0020 (выравнивание по ширине)
   hyphen: boolean;                        // разрыв на мягком переносе: в конце строки рисуется «-»
+  emptyFont?: LineFont;                   // только у пустой строки: шрифт, по которому посчитана её высота (S0-23)
 }
+
+export interface LineFont { layoutFamily: string; sizeHalfPt: number; bold: boolean; italic: boolean }
 
 export interface PageLayout { index: number; lines: LineBox[] }
 
@@ -150,12 +153,24 @@ export interface LayoutPatch {            // вариант C1: инкремен
   sessionId: string;
   upsert: ParagraphInput[];
   remove: string[];
-  order: string[];                        // актуальный порядок id абзацев
+  order: string[] | null;                 // актуальный порядок id всех абзацев; null — порядок и состав
+                                          // не менялись (тогда remove пуст, upsert — только существующие)
 }
 export interface LayoutDelta {
-  changedPages: PageLayout[];             // страницы, начиная с первой изменённой
+  changedPages: PageLayout[];             // только изменившиеся страницы, по возрастанию индекса;
+                                          // страницы с index >= pageCount удалены
   pageCount: number;
+  shapedParagraphs: number;               // сколько абзацев пересчитано заново (не найдено в кэше)
   timings: LayoutResult["timings"];
+}
+
+// Прототип P-1: документ выбирается из синтетического корпуса (путей нет, SHELL-1).
+export type ProtoDocument = "contract100" | "contractShort";
+export interface ProtoLayoutDocument {
+  sessionId: string;                      // сеанс для protoLayoutUpdate/Close; открыто не больше 4
+  geometry: PageGeometry;
+  paragraphs: ProtoParagraph[];           // фрагменты (fontFamily и layoutFamily), strut, свойства абзаца
+  layout: LayoutResult;
 }
 ```
 
@@ -163,7 +178,7 @@ export interface LayoutDelta {
 
 ```ts
 appInfo(): Promise<AppInfo>
-protoLayoutOpen(req: LayoutRequest): Promise<{ sessionId: string; result: LayoutResult }>
+protoLayoutOpen(document: ProtoDocument): Promise<ProtoLayoutDocument>
 protoLayoutUpdate(patch: LayoutPatch): Promise<LayoutDelta>
 protoLayoutClose(sessionId: string): Promise<void>
 protoExportPdf(sessionId: string): Promise<{ fileName: string }> // файл пишет ядро в каталог данных приложения; путь не приходит из UI (SHELL-1)

@@ -208,11 +208,32 @@ pub async fn proto_layout_open(
     sessions: tauri::State<'_, SessionsState>,
     document: ProtoDocument,
 ) -> Result<ProtoLayoutDocument, CoreError> {
-    let sessions = Arc::clone(&sessions);
-    let result = tauri::async_runtime::spawn_blocking(move || open(&sessions, document))
+    super::traced(
+        "proto_layout_open",
+        open_on_pool(Arc::clone(&sessions), document).await,
+    )
+}
+
+/// Открытие в пуле блокирующих задач (тело команды `proto_layout_open`).
+#[cfg(feature = "proto")]
+pub async fn open_on_pool(
+    sessions: SessionsState,
+    document: ProtoDocument,
+) -> Result<ProtoLayoutDocument, CoreError> {
+    tauri::async_runtime::spawn_blocking(move || open(&sessions, document))
         .await
-        .unwrap_or_else(|_| Err(join_error()));
-    super::traced("proto_layout_open", result)
+        .unwrap_or_else(|_| Err(join_error()))
+}
+
+/// Пересчёт в пуле блокирующих задач (тело команды `proto_layout_update`).
+#[cfg(feature = "proto")]
+pub async fn update_on_pool(
+    sessions: SessionsState,
+    patch: LayoutPatch,
+) -> Result<LayoutDelta, CoreError> {
+    tauri::async_runtime::spawn_blocking(move || sessions.update(&patch))
+        .await
+        .unwrap_or_else(|_| Err(join_error()))
 }
 
 /// Инкрементальный пересчёт (вариант C1).
@@ -222,14 +243,14 @@ pub async fn proto_layout_update(
     sessions: tauri::State<'_, SessionsState>,
     patch: LayoutPatch,
 ) -> Result<LayoutDelta, CoreError> {
-    let sessions = Arc::clone(&sessions);
-    let result = tauri::async_runtime::spawn_blocking(move || sessions.update(&patch))
-        .await
-        .unwrap_or_else(|_| Err(join_error()));
-    super::traced("proto_layout_update", result)
+    super::traced(
+        "proto_layout_update",
+        update_on_pool(Arc::clone(&sessions), patch).await,
+    )
 }
 
-/// Закрытие сеанса.
+/// Закрытие сеанса: только удаление из списка, без тяжёлой работы — пул блокирующих задач
+/// не нужен.
 #[cfg(feature = "proto")]
 #[tauri::command]
 pub async fn proto_layout_close(
@@ -545,6 +566,29 @@ mod tests {
             ErrorCode::NotFound
         );
         sessions.update(&edit_patch(&first, "")).unwrap();
+    }
+
+    /// Команды open/update выполняются в пуле блокирующих задач и работают через общий
+    /// `Arc` состояния.
+    #[test]
+    fn commands_run_on_blocking_pool() {
+        let sessions = SessionsState::default();
+        let doc = tauri::async_runtime::block_on(open_on_pool(
+            Arc::clone(&sessions),
+            ProtoDocument::ContractShort,
+        ))
+        .unwrap();
+        assert!(!doc.layout.pages.is_empty());
+        let delta = tauri::async_runtime::block_on(update_on_pool(
+            Arc::clone(&sessions),
+            edit_patch(&doc, " текст"),
+        ))
+        .unwrap();
+        assert_eq!(delta.shaped_paragraphs, 1);
+        sessions.close(&doc.session_id).unwrap();
+        let e = tauri::async_runtime::block_on(update_on_pool(sessions, edit_patch(&doc, "x")))
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound);
     }
 
     #[test]

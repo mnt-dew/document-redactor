@@ -46,8 +46,32 @@ describe("ProtoEditorView", () => {
     expect(container.querySelectorAll(".pl-break br")).toHaveLength(1);
     expect(container.querySelectorAll(".pl-hyphen")).toHaveLength(1);
     expect(screen.getByTestId("latency-stats").textContent).toContain("замеров нет");
-    // Атрибутов style в разметке декораций нет — только CSSOM (ADR-0003 п. 6).
+    unmount();
+  });
+
+  it("закрывает сеанс ядра при размонтировании", async () => {
+    const a = api();
+    const { container, unmount } = render(<ProtoEditorView initial={DEFAULT_PARAMS} api={a} />);
+    await waitFor(() => {
+      expect(container.querySelector(".pl-editor")).not.toBeNull();
+    });
+    expect(a.closed).toEqual([]);
     unmount();
     expect(a.closed).toEqual(["layout-1"]);
+  });
+
+  it("закрывает сеанс, если ответ на открытие пришёл после размонтирования", async () => {
+    const a = api();
+    let resolve: (d: ProtoLayoutDocument) => void = () => undefined;
+    a.open = () =>
+      new Promise((r) => {
+        resolve = r;
+      });
+    const { unmount } = render(<ProtoEditorView initial={DEFAULT_PARAMS} api={a} />);
+    unmount();
+    resolve(fixtureDocument());
+    await waitFor(() => {
+      expect(a.closed).toEqual(["layout-1"]);
+    });
   });
 });

@@ -136,4 +136,31 @@ describe("LayoutSync", () => {
     expect(core.calls).toHaveLength(0);
     expect(sync.requests).toBe(0);
   });
+
+  it("исключение при применении ответа — ошибка и остановка, а не тихое расхождение", async () => {
+    const core = fakeCore();
+    const errors: unknown[] = [];
+    let s = createEditorState(docFromLayout(fixtureDocument()), DecorationSet.empty);
+    const sync = new LayoutSync({
+      sessionId: "x",
+      initialDoc: s.doc,
+      update: core.update,
+      onResult: () => {
+        throw new Error("раскладка: страницы дельты идут не подряд");
+      },
+      onError: (e) => errors.push(e),
+    });
+    s = typeAt(s, 0, "а");
+    sync.docChanged(s.doc, 1);
+    s = typeAt(s, 0, "б");
+    sync.docChanged(s.doc, 2);
+    core.calls[0]?.resolve(delta());
+    await settle();
+    expect(errors).toHaveLength(1);
+    // Отложенная правка не отправляется: состояние ядра и интерфейса разошлось.
+    expect(core.calls).toHaveLength(1);
+    s = typeAt(s, 0, "в");
+    sync.docChanged(s.doc, 3);
+    expect(core.calls).toHaveLength(1);
+  });
 });

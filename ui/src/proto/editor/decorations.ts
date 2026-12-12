@@ -313,6 +313,7 @@ export function updateDecorations(
   changed: ReadonlySet<string>,
   fresh: (id: string, node: PmNode) => boolean,
   previous: DecorationSet,
+  skipped?: Set<string>,
 ): DecorationSet {
   const remove: Decoration[] = [];
   const add: Decoration[] = [];
@@ -328,12 +329,38 @@ export function updateDecorations(
       if (isParaSpec(spec)) bottom = spec.bottomPx;
       return;
     }
+    if (changed.has(id)) skipped?.add(id);
     const own = lines.get(id);
     const last = own?.[own.length - 1];
     bottom = last ? last.bottomPx : (decoratedBottom(previous, offset, end) ?? bottom);
   });
   if (remove.length === 0 && add.length === 0) return previous;
   return previous.remove(remove).add(doc, add);
+}
+
+/**
+ * Применение ответов ядра к декорациям с памятью об устаревших абзацах. Абзац, пропущенный
+ * как устаревший, остаётся в `pending` и перерисовывается в следующем ответе, даже если его
+ * страница в этом ответе не изменилась (правка не сдвинула переносы). Иначе он навсегда
+ * остался бы с прежними переносами.
+ */
+export class DecorationUpdater {
+  readonly pending = new Set<string>();
+
+  apply(
+    doc: PmNode,
+    lines: ReadonlyMap<string, readonly PlacedLine[]>,
+    changedPages: readonly { lines: readonly { paragraphId: string }[] }[],
+    fresh: (id: string, node: PmNode) => boolean,
+    previous: DecorationSet,
+  ): DecorationSet {
+    const changed = new Set(this.pending);
+    for (const page of changedPages) {
+      for (const line of page.lines) changed.add(line.paragraphId);
+    }
+    this.pending.clear();
+    return updateDecorations(doc, lines, changed, fresh, previous, this.pending);
+  }
 }
 
 /**

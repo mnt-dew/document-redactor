@@ -92,14 +92,22 @@ export class LayoutSync {
           this.staleResponses++;
           this.pendingInputs = inputs.concat(this.pendingInputs);
         }
-        this.opts.onResult({
-          delta,
-          sentDoc: requestDoc,
-          stale,
-          inputs: stale ? [] : inputs,
-          roundTripMs: now() - started,
-          upserted: patch.upsert.length,
-        });
+        try {
+          this.opts.onResult({
+            delta,
+            sentDoc: requestDoc,
+            stale,
+            inputs: stale ? [] : inputs,
+            roundTripMs: now() - started,
+            upserted: patch.upsert.length,
+          });
+        } catch (e: unknown) {
+          // Ответ не применился (например, разрыв в страницах дельты): интерфейс разошёлся с
+          // ядром — дальше не отправляем и сообщаем об ошибке.
+          this.closed = true;
+          this.opts.onError(e);
+          return;
+        }
         this.flush();
       },
       (e: unknown) => {

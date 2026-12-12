@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { Node as PmNode } from "prosemirror-model";
 import { fixtureDocument, PARA_1, PARA_2 } from "../test/fixture";
 import { TextSelection } from "prosemirror-state";
-import { buildDecorations, paragraphSpec, updateDecorations } from "./decorations";
+import {
+  buildDecorations,
+  DecorationUpdater,
+  paragraphSpec,
+  updateDecorations,
+} from "./decorations";
 import { createEditorState, layoutKey, splitParagraph } from "./plugins";
 import { docFromLayout, paragraphsOf } from "./docModel";
 import { linesByParagraph, pageStridePx } from "./layoutStore";
@@ -130,5 +135,31 @@ describe("buildDecorations / updateDecorations", () => {
     const bottom2 = (lines.get(PARA_2) ?? []).at(-1)?.bottomPx ?? 0;
     const spec = node?.spec as { bottomPx: number } | undefined;
     expect(spec?.bottomPx).toBeGreaterThan(bottom2);
+  });
+});
+
+describe("DecorationUpdater", () => {
+  it("устаревший абзац перерисовывается в следующем ответе, даже без его страницы", () => {
+    const { doc, lines, layout } = setup();
+    const previous = buildDecorations(doc, lines);
+    const first = paragraphsOf(doc)[0];
+    if (!first) throw new Error("нет абзаца");
+    const end = first.nodeSize;
+    const own = (set: ReturnType<typeof buildDecorations>) =>
+      set.find(0, end).filter((d) => d.to <= end).length;
+    // Новая раскладка без строк первого абзаца (видна, только когда его перерисуют).
+    const without = new Map(lines);
+    without.delete(PARA_1);
+    const updater = new DecorationUpdater();
+    const page0 = layout.layout.pages[0];
+    if (!page0) throw new Error("нет страницы");
+    // Ответ 1: страница абзаца изменилась, но абзац устарел — пропущен и запомнен.
+    const s1 = updater.apply(doc, without, [page0], (id) => id !== PARA_1, previous);
+    expect(own(s1)).toBe(7);
+    expect([...updater.pending]).toEqual([PARA_1]);
+    // Ответ 2: изменённых страниц нет, абзац уже свежий — всё равно перерисован.
+    const s2 = updater.apply(doc, without, [], () => true, s1);
+    expect(own(s2)).toBe(1);
+    expect(updater.pending.size).toBe(0);
   });
 });

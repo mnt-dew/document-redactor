@@ -15,7 +15,7 @@ import {
   type ProtoDocument,
   type ProtoLayoutDocument,
 } from "../core/types";
-import { buildDecorations, updateDecorations } from "./editor/decorations";
+import { buildDecorations, DecorationUpdater } from "./editor/decorations";
 import { docFromLayout, paragraphsOf } from "./editor/docModel";
 import {
   compareGeometry,
@@ -253,6 +253,7 @@ export function ProtoEditorView({ initial, api = DEFAULT_API }: ProtoEditorViewP
       }, 300);
     };
 
+    const updater = new DecorationUpdater();
     const onResult = (r: SyncResult) => {
       const view = viewRef.current;
       if (!view) return;
@@ -261,14 +262,10 @@ export function ProtoEditorView({ initial, api = DEFAULT_API }: ProtoEditorViewP
       linesRef.current = linesByParagraph(pagesRef.current, geometry);
       const sent = new Map(paragraphsOf(r.sentDoc).map((n) => [paragraphAttrs(n).id, n]));
       const previous = layoutKey.getState(view.state) ?? DecorationSet.empty;
-      const changed = new Set<string>();
-      for (const page of r.delta.changedPages) {
-        for (const line of page.lines) changed.add(line.paragraphId);
-      }
-      const set = updateDecorations(
+      const set = updater.apply(
         view.state.doc,
         linesRef.current,
-        changed,
+        r.delta.changedPages,
         (id, node) => {
           const s = sent.get(id);
           return s === node || (s?.eq(node) ?? false);
