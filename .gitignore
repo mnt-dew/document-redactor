@@ -36,3 +36,7 @@ Thumbs.db
 *.pfx
 *.p12
 *.key
+
+# Файлы, пересохранённые заказчиком в Word (имя пользователя в docProps/core.xml)
+docs/research/docx-p1/s1-03-word.*
+docs/research/docx-p1/~$*
