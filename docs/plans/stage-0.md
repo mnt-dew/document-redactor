@@ -49,7 +49,7 @@ docs/install/            — инструкции по установке, вк�
 Имена пакетов: `crates/model` → `rdk-model`, `crates/io_docx` → `rdk-io-docx` и т.д. Префикс нужен, чтобы имена не совпадали с crates.io (`diff`, `model`).
 
 ### 2.1. Допустимые связи между crates
-Проверяются скриптом `scripts/check-deps.*` по `cargo metadata` (S0-07). Ниже правило «модуль → от чего может зависеть»:
+Проверяются утилитой `tools/check-arch` по `cargo metadata` (S0-07; вызывается из `scripts/check.*`). Ниже правило «модуль → от чего может зависеть»:
 
 | Crate | Может зависеть от |
 |---|---|
@@ -65,6 +65,7 @@ docs/install/            — инструкции по установке, вк�
 | `ocr` | `model` |
 | `ai` | `model`, `lang` (единственный crate с сетью — SHELL-3) |
 | `src-tauri` | любые crates ядра + `tauri` |
+| `tools/*` (утилиты разработчика) | любые crates ядра, без `tauri`, `src-tauri` и других `tools/*` |
 
 Никакой crate в `crates/*` не зависит от `tauri` (ТЗ 4.4). Это проверяет `cargo-deny` (ADR-0004). Таблица уточняется в планах следующих этапов: изменения вносятся через architect.
 

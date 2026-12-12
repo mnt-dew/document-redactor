@@ -28,6 +28,7 @@ Tauri 2. Ядро на Rust (`crates/*`, `#![forbid(unsafe_code)]`) — вся �
 - `pnpm lint`, `pnpm typecheck`, `pnpm test`
 
 Из корня:
+- Всё сразу: `scripts\check.ps1` (Windows) / `scripts/check.sh` (Linux)
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - `cargo test --workspace --locked`

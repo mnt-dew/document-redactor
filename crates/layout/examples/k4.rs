@@ -2,6 +2,8 @@
 //!
 //! `cargo run --release -p rdk-layout --example k4 [повторов]`
 
+#![forbid(unsafe_code)]
+
 use std::io::Write as _;
 use std::time::Instant;
 
