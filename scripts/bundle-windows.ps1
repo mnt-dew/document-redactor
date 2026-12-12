@@ -55,6 +55,17 @@ $exe = @($files | Where-Object Extension -eq '.exe')
 $msi = @($files | Where-Object Extension -eq '.msi')
 if ($exe.Count -eq 0 -or $msi.Count -eq 0) { Stop-Bundle 'установщики не найдены в target\release\bundle' }
 
+# NSIS ставит только для текущего пользователя и не должен запрашивать UAC (ADR-0004 п. 6,
+# решение 12.12.2026): в манифесте .exe — requestedExecutionLevel asInvoker.
+foreach ($f in $exe) {
+    $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($f.FullName))
+    $levels = @([regex]::Matches($text, 'requestedExecutionLevel level="(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+    Write-Host "  $($f.Name): requestedExecutionLevel = $($levels -join ', ')"
+    if ($levels.Count -ne 1 -or $levels[0] -ne 'asInvoker') {
+        Stop-Bundle "в манифесте $($f.Name) уровень не asInvoker — установщик запросит UAC"
+    }
+}
+
 Write-Host ''
 Write-Host 'УСТАНОВЩИКИ СОБРАНЫ' -ForegroundColor Green
 foreach ($f in $files) {

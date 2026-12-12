@@ -1,5 +1,5 @@
 //! Настройки пакетов (план этапа 0, S0-09; ADR-0004 пп. 6–7; NFR-4): NSIS «для текущего
-//! пользователя или для всех», MSI, WebView2 через bootstrapper, тексты лицензий шрифтов в
+//! пользователя» без UAC, MSI для всех, WebView2 через bootstrapper, тексты лицензий шрифтов в
 //! ресурсах пакета — там, где их ищет команда `font_licenses`.
 
 // Интеграционный тест: вспомогательные функции вне #[test] тоже могут паниковать.
@@ -42,8 +42,9 @@ fn windows_targets_and_installers() {
     assert_eq!(targets, ["nsis", "msi"]);
 
     let windows = &bundle["windows"];
-    // NFR-4: установка для текущего пользователя без прав администратора или для всех.
-    assert_eq!(windows["nsis"]["installMode"], "both");
+    // NFR-4, ADR-0004 п. 6 (решение 12.12.2026): NSIS только для текущего пользователя —
+    // `asInvoker`, без запроса UAC даже у администраторов; установка для всех — MSI.
+    assert_eq!(windows["nsis"]["installMode"], "currentUser");
     // ADR-0004 п. 6: WebView2 через bootstrapper.
     let mode = windows["webviewInstallMode"]["type"].as_str().unwrap();
     assert!(

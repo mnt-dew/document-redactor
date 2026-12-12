@@ -273,7 +273,7 @@ protoExportPdf(sessionId: string): Promise<{ fileName: string }> // файл п�
 - Зависит от: S0-03.
 - Сделать:
   - `scripts/bundle-windows.ps1`;
-  - NSIS с `installMode: both`, MSI;
+  - NSIS с `installMode: currentUser` (без UAC), MSI — для установки на всех пользователей (ADR-0004 п. 6, решение 12.12.2026);
   - WebView2 через bootstrapper;
   - тексты лицензий шрифтов (`assets/fonts/OFL-*.txt`, `LICENSES.md`) — в ресурсы пакета; окно «О программе» с перечнем шрифтов и лицензий (OFL 1.1 требует прикладывать уведомление о правах и текст лицензии).
 - Приёмка: установка NSIS «для текущего пользователя» на Windows 10 и 11 проходит без запроса прав администратора, приложение запускается и удаляется. MSI ставится администратором.

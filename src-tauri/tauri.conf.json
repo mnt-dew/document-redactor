@@ -49,7 +49,7 @@
         "silent": true
       },
       "nsis": {
-        "installMode": "both",
+        "installMode": "currentUser",
         "languages": ["Russian"],
         "displayLanguageSelector": false
       },
