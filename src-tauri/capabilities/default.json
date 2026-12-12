@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Главное окно: только явно перечисленные команды ядра. Разрешения core:* добавляются поштучно, плагины fs/shell/http/process запрещены (ADR-0003 п. 5, SHELL-1).",
   "windows": ["main"],
-  "permissions": ["allow-app-info"]
+  "permissions": ["allow-app-info", "allow-font-licenses"]
 }

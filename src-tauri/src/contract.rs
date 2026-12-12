@@ -15,6 +15,7 @@
 use ts_rs::{Config, ExportError, TS};
 
 use crate::commands::app_info::{AppInfo, OsKind, WebviewEngine, WebviewInfo};
+use crate::commands::font_licenses::FontLicense;
 use crate::commands::proto_layout::{
     ProtoDocument, ProtoFont, ProtoLayoutDocument, ProtoParagraph, ProtoRun,
 };
@@ -60,6 +61,7 @@ pub fn render() -> Result<Vec<GeneratedFile>, ContractError> {
         type_file::<AppInfo>(&cfg)?,
         type_file::<CoreError>(&cfg)?,
         type_file::<ErrorCode>(&cfg)?,
+        type_file::<FontLicense>(&cfg)?,
         type_file::<LayoutDelta>(&cfg)?,
         type_file::<LayoutPatch>(&cfg)?,
         type_file::<LayoutResult>(&cfg)?,

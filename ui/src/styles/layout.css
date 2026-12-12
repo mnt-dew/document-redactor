@@ -177,3 +177,69 @@ input {
 .status-spacer {
   flex: 1;
 }
+
+/* Модальные окна */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.35);
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  max-width: min(720px, 90vw);
+  max-height: 85vh;
+  overflow: auto;
+  padding: 16px 20px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  box-shadow: 0 4px 24px rgb(0 0 0 / 0.3);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+/* Окно «О программе» */
+.about-title {
+  margin: 0 0 4px;
+}
+
+.about-section {
+  margin: 12px 0 4px;
+}
+
+.about-fonts {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.about-fonts > li + li {
+  margin-top: 8px;
+}
+
+.about-font-name {
+  font-weight: 600;
+}
+
+.about-notice,
+.about-license {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  font-size: 0.85em;
+}
+
+.about-license {
+  max-height: 240px;
+  overflow: auto;
+  padding: 8px;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+}

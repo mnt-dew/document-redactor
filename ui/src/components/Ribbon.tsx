@@ -34,9 +34,11 @@ export const RIBBON_TABS: readonly RibbonTab[] = [
 export interface RibbonProps {
   theme: "light" | "dark";
   onToggleTheme: () => void;
+  /** Открыть окно «О программе» (вкладка «Файл»). */
+  onAbout: () => void;
 }
 
-export function Ribbon({ theme, onToggleTheme }: RibbonProps) {
+export function Ribbon({ theme, onToggleTheme, onAbout }: RibbonProps) {
   const [activeId, setActiveId] = useState<string>("home");
   const active = RIBBON_TABS.find((t) => t.id === activeId) ?? RIBBON_TABS[0];
 
@@ -71,6 +73,11 @@ export function Ribbon({ theme, onToggleTheme }: RibbonProps) {
             {cmd}
           </button>
         ))}
+        {active?.id === "file" && (
+          <button type="button" className="ribbon-command" onClick={onAbout}>
+            О программе
+          </button>
+        )}
         {active?.id === "view" && (
           <button type="button" className="ribbon-command" onClick={onToggleTheme}>
             {theme === "dark" ? "Светлая тема" : "Тёмная тема"}

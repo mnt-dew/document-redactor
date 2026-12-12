@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AppInfo,
+  FontLicense,
   LayoutDelta,
   LayoutPatch,
   ProtoDocument,
@@ -15,6 +16,14 @@ import type {
 /** Версии приложения и ядра, ОС и WebView (команда `app_info`). */
 export function appInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("app_info");
+}
+
+/**
+ * Поставляемые шрифты и тексты их лицензий из ресурсов пакета (команда `font_licenses`,
+ * окно «О программе»; OFL 1.1 требует показывать уведомление о правах и текст лицензии).
+ */
+export function fontLicenses(): Promise<FontLicense[]> {
+  return invoke<FontLicense[]>("font_licenses");
 }
 
 /**

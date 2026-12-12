@@ -12,6 +12,7 @@ export type { Align } from "./generated/Align";
 export type { AppInfo } from "./generated/AppInfo";
 export type { CoreError } from "./generated/CoreError";
 export type { ErrorCode } from "./generated/ErrorCode";
+export type { FontLicense } from "./generated/FontLicense";
 export type { LayoutDelta } from "./generated/LayoutDelta";
 export type { LayoutPatch } from "./generated/LayoutPatch";
 export type { LayoutResult } from "./generated/LayoutResult";

@@ -8,7 +8,7 @@
 
 /// Рабочие команды: есть во всех сборках. Порядок — алфавитный.
 #[allow(dead_code)] // в build.rs используется только COMMANDS
-pub const APP_COMMANDS: &[&str] = &["app_info"];
+pub const APP_COMMANDS: &[&str] = &["app_info", "font_licenses"];
 
 /// Команды прототипов этапа 0: только в сборке с feature `proto` (`pnpm tauri dev`),
 /// в `pnpm tauri build` их нет. Порядок — алфавитный.
@@ -27,6 +27,7 @@ pub const COMMANDS: &[&str] = APP_COMMANDS;
 #[cfg(feature = "proto")]
 pub const COMMANDS: &[&str] = &[
     "app_info",
+    "font_licenses",
     "proto_export_pdf",
     "proto_layout_close",
     "proto_layout_open",

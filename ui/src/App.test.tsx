@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./core/api", () => ({
   appInfo: () => Promise.reject(new Error("нет ядра в тесте")),
+  fontLicenses: () => Promise.reject(new Error("нет ядра в тесте")),
   protoLayoutOpen: () => Promise.reject(new Error("нет ядра в тесте")),
 }));
 
@@ -27,5 +28,15 @@ describe("App", () => {
     const after = document.documentElement.dataset["theme"];
     expect(after).not.toBe(before);
     expect(["light", "dark"]).toContain(after);
+  });
+
+  it("открывает и закрывает окно «О программе»", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("tab", { name: "Файл" }));
+    fireEvent.click(screen.getByRole("button", { name: "О программе" }));
+    expect(screen.getByRole("dialog", { name: "Редакция" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

@@ -13,6 +13,7 @@
 //! - добавить обёртку в `ui/src/core/api.ts` — проверяет `ui/src/core/api.test.ts`.
 
 pub mod app_info;
+pub mod font_licenses;
 pub mod names;
 pub mod proto_layout;
 pub mod proto_pdf;

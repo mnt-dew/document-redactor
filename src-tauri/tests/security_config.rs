@@ -20,7 +20,7 @@ const FORBIDDEN_PLUGINS: [&str; 4] = ["fs", "shell", "http", "process"];
 
 /// Явный белый список разрешений capabilities (ADR-0003 п. 5). Новое разрешение — только
 /// с правкой этого списка, которую видит reviewer; `core:*` добавляются поштучно.
-const ALLOWED_PERMISSIONS: [&str; 1] = ["allow-app-info"];
+const ALLOWED_PERMISSIONS: [&str; 2] = ["allow-app-info", "allow-font-licenses"];
 
 fn manifest_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
