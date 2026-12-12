@@ -7,6 +7,11 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Безопасный ZIP-контейнер `container` (S1-07, ADR-0005). flate2 — только чтобы включить
+# бэкенд miniz_oxide для zip (и для сборки тестовых «бомб»).
+thiserror = { workspace = true }
+zip = { workspace = true }
+flate2 = { workspace = true }
 
 [lints]
 workspace = true
