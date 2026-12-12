@@ -1,8 +1,8 @@
 # ADR-0006. Модель документа: дерево СЕ
 
 - Статус: **Принято.**
-- Дата: 12.12.2026
-- Требования: MODEL-1…7, ED-3, ED-9, ED-10, ED-11, DIFF-1; ТЗ 1.3 (СЕ), 9 (профиль ГОСТ); Приказ № 222 пп. 15–22, 37.
+- Дата: 12.12.2026 (правки по ревью — 12.12.2026)
+- Требования: MODEL-1…7, ED-3, ED-9, ED-10, ED-11, DIFF-1; ТЗ 1.3 (СЕ), 9 (профиль ГОСТ); Приказ № 222 пп. 15–23, 37, 53.
 - Связанные ADR: 0001 п. 3 (единицы), 0007 (сериализация), 0008 (DOCX). План: `docs/plans/stage-1.md`, разделы 2, 3.2–3.3, задачи S1-05, S1-06, S1-09.
 
 ## Контекст
@@ -15,37 +15,54 @@ MODEL-1 требует дерево структурных единиц (СЕ) �
 
 ## Решение
 
-1. **Вариант C.** `Ce { id, kind, number: Option<CeNumber>, status, heading: Option<Inline[]>, changed_by: Option<DocRef>, style, props, children: Vec<Ce>, data: CeData }`. `CeKind`, `CeNumber`, `CeStatus` — как в плане, раздел 3.3. Смена вида — правка поля + `validate()`.
+1. **Вариант C.** Узел — обычная структура без `serde(flatten)` и без нетегированных enum (иначе не работает `deny_unknown_fields`, ADR-0007):
+   `Ce { id, kind, number: Option<CeNumber>, status, heading: Option<Vec<Inline>>, changed_by: Option<DocRef>, style, props, children: Vec<Ce>, content: Option<Vec<Inline>>, cells: Option<Vec<Cell>> }`.
+   `content` есть только у `paragraph`, `cells` — только у `tableRow`; соответствие вида и полей проверяет `validate()`. Смена вида — правка поля + `validate()`.
 2. **Абзац — СЕ с UUID** (ТЗ 1.3). Текст пункта/подпункта — его первый дочерний `paragraph` («абзац первый», п. 37, MODEL-6). Наименование раздела, главы, приложения — поле `heading`, в подсчёт абзацев не входит.
-3. **Номер — свойство СЕ** (MODEL-3, ED-3): `text` как есть («2.3», «а», «5(1)», «IV»), `format`, `suffix`, `word`, `source` (`auto`/`manual`). В тексте абзаца номера нет. `source` — справочное поле происхождения: экспорт его не учитывает (ADR-0008), в сравнение структуры (план, 3.4) не входит.
-4. **Inline-содержимое:** плоские фрагменты текста с марками (жирный, курсив, подчёркивание, зачёркивание, верх./нижн. индекс, шрифт, кегль, цвет, выделение, гиперссылка) и атомы: ссылка на сноску, разрыв строки, табуляция, изображение (`AssetId`), поле (PAGE, NUMPAGES, прочее — с текстом результата), ссылка на СЕ (ED-10; тип есть, заполняется с этапа 2). Соседние фрагменты с одинаковыми марками всегда слиты (каноническая форма).
-5. **Оформление:** ссылка на стиль профиля + прямое форматирование; итог — `resolve()`. Маркированный список — признак `list_marker` в свойствах абзаца, а не `CeNumber`.
+3. **Номер — свойство СЕ** (MODEL-3, ED-3). `CeNumber`:
+   - `text` — каноническая запись: «2.3», «а», «IV», вставка — всегда «5(1)», в том числе показанная надстрочным индексом;
+   - `format` (план 3.3), `suffix`, `word`;
+   - `insert_style`: `brackets` | `superscript` — только при `format = insert` (п. 53 Приказа № 222);
+   - `separator`: `tab` | `space` | `none` — что стоит после номера (как `w:suff`);
+   - `run_props` — оформление самого номера (жирный и т.п.), если отличается от абзаца;
+   - `source` (`auto`/`manual`) — справочное поле происхождения: экспорт его не учитывает (ADR-0008), в сравнение структуры (план 3.4) не входит.
+   
+   В тексте абзаца номера нет.
+4. **Inline-содержимое** — enum с явным тегом `t`: `text` (текст + марки: жирный, курсив, подчёркивание, зачёркивание, верх./нижн. индекс, шрифт, кегль, цвет, выделение, гиперссылка, `hidden` — скрытый текст `w:vanish`), атомы `footnoteRef`, `lineBreak`, `pageBreak`, `tab`, `image` (`AssetId`), `field` (PAGE, NUMPAGES, прочее — с текстом результата), `ceRef` (ED-10; тип есть, заполняется с этапа 2). Разрыв страницы внутри абзаца — атом `pageBreak`; «с новой страницы» — свойство абзаца `page_break_before`; при импорте и экспорте друг в друга не переводятся. Соседние фрагменты с одинаковыми марками всегда слиты (каноническая форма).
+5. **Оформление:** ссылка на стиль профиля + прямое форматирование; итог — `resolve()`. Маркированный список — признак `list_marker` в свойствах абзаца, а не `CeNumber`. Параметры совместимости (`LayoutCompat`, ADR-0001 п. 2) — поле `Document`.
 6. **Единицы — целые:** длины в EMU (ADR-0001 п. 3), кегль в полупунктах, межстрочный интервал в 240-х долях (как OOXML). Чисел с плавающей точкой в модели нет.
-7. **Текст — Unicode NFC** при импорте (`unicode-normalization`); NBSP, мягкий перенос, «№», кавычки сохраняются.
+7. **Текст — Unicode NFC**, только символы, допустимые в XML 1.0 (без управляющих, кроме табуляции, которая всё равно атом). Нормализует импорт, проверяет `validate()` (в том числе при чтении `.rdk`). NBSP, мягкий перенос, «№», кавычки сохраняются.
 8. **UUID v4** (`uuid`, feature `v4`), выдача через `IdSource` (`RandomIds`; в тестах `SeqIds` — `00000000-0000-4000-8000-00000000000N`). Строковая форма — нижний регистр с дефисами.
-9. **Сноски** — список `Document.footnotes: Vec<Ce>` (kind `footnote`, потомки — `paragraph`), привязка — атомом-ссылкой в тексте. Колонтитулы и параметры разделов (`SectionSetup`) — поля `Document`, не СЕ.
-10. **Таблица:** потомки — сначала `tableColumn` (по числу граф сетки), затем `tableRow`. Ячейки — данные строки `cells: [{ grid_span, v_merge, content: Vec<Ce> }]`, где `content` — `paragraph`/`table`; это тоже СЕ с UUID, но не потомки `children`.
-11. **Плоский «исходный документ»** (`model::source`, план 3.2) — общий вход распознавания для DOCX сейчас и PDF/OCR на этапе 7; дерево не зависит от DOCX.
+9. **Сноски** — список `Document.footnotes: Vec<Ce>` (kind `footnote`, потомки — `paragraph`), привязка — атомом `footnoteRef`.
+10. **Разделы документа и колонтитулы привязаны к дереву.** `Document.sections: Vec<SectionSetup>`, `SectionSetup { starts_at: CeId, page: {width, height, orientation, margins}, title_page: bool, headers: HfRefs, footers: HfRefs }`, `HfRefs { default, first, even: Option<HfId> }` (`None` — как у предыдущего раздела, как в Word). `starts_at` — первая листовая СЕ раздела (`paragraph` или `table`, не внутри ячейки и не в сноске); у первого раздела — первая листовая СЕ документа; дальше — строго по порядку обхода. `Document.headers_footers: BTreeMap<HfId, HeaderFooter>`, `HeaderFooter { blocks: Vec<Ce> }` (`paragraph`/`table`). `even_and_odd_headers` — поле `Document`.
+11. **Таблица:** потомки — сначала `tableColumn` (по числу граф сетки), затем `tableRow`. Ячейки — `cells: [{ grid_span, v_merge, content: Vec<Ce> }]`, `content` — `paragraph`/`table`; это тоже СЕ с UUID, но не потомки `children`. Обход дерева с ячейками — одна функция в `model`.
+12. **Плоский «исходный документ»** (`model::source`, план 3.2) — общий вход распознавания для DOCX сейчас и PDF/OCR на этапе 7; дерево не зависит от DOCX.
 
 ### Таблица инвариантов (`Document::validate()`)
 
+Зоны (для корня и для приложения одинаково): `title`? → `header`? → `preamble`? → основная часть → зона завершения. Каждый из `title`, `header`, `preamble`, `signatures` — не более одного на уровень. После зоны завершения основная часть недопустима.
+
 | Родитель | Допустимые потомки (`children`) | Доп. правила |
 |---|---|---|
-| корень `Document.body` | `title`, `header`, `preamble`, `section`, `point`, `paragraph`, `table`, `other`, `signatures`, `appendix` | порядок зон: `title`? → `header`? → `preamble`? → основная часть → {`signatures`?, `appendix`*} в любом порядке; после зоны завершения основная часть недопустима; `title`, `header`, `preamble`, `signatures` — не более одного |
+| корень `Document.body` | `title`, `header`, `preamble`; основная часть: `section`, `point`, `paragraph`, `table`, `other`; завершение: `signatures`, `appendix`, `other` | `other` в зоне завершения — лист ознакомления, отметки и т.п. |
+| `appendix` | те же, что у корня, включая вложенные `appendix` (приложение к приложению, п. 23) | `heading` разрешён; вложенность `appendix` ≤ 3; MODEL-5 (преамбула не считается) действует и внутри приложения |
 | `title`, `preamble` | `paragraph`+ | — |
 | `header` | `paragraph`, `table` (≥ 1) | шапка часто таблицей «г. Москва / дата» |
-| `section` | `section`, `point`, `paragraph`, `table`, `other` | вложенность `section` ≤ 4; `heading` разрешён |
+| `section` | `section`, `point`, `paragraph`, `table`, `other` | вложенность `section` ≤ 4 |
 | `point` | `paragraph`, `subpoint`, `table`, `other` | первый потомок — `paragraph` |
 | `subpoint` | `paragraph`, `subpoint`, `table`, `other` | первый потомок — `paragraph`; вложенность ≤ 4 |
-| `paragraph` | — (лист, inline-содержимое) | — |
-| `table` | `tableColumn`+, затем `tableRow`+ | Σ `grid_span` ячеек строки = числу `tableColumn`; `v_merge` продолжения — под началом той же ширины; вложенность таблиц ≤ 4 |
+| `paragraph` | — (лист, `content`) | — |
+| `table` | `tableColumn`+, затем `tableRow`+ | Σ `grid_span` ячеек строки = числу `tableColumn`; `v_merge`-продолжение — под началом той же ширины; вложенность таблиц ≤ 4 |
 | `tableRow`, `tableColumn` | — | содержимое строки — в `cells` |
-| `appendix` | `title`?, `section`, `point`, `paragraph`, `table`, `other`, `signatures`? | `heading` разрешён |
-| `signatures` | `paragraph`, `table` (≥ 1) | — |
-| `other` | `paragraph`, `table` (≥ 1) | ставится распознаванием с находкой PARSE-3 |
-| `footnote` (только в `Document.footnotes`) | `paragraph`+ | ровно одна ссылка из текста |
+| `signatures`, `other` | `paragraph`, `table` (≥ 1) | `other` ставится распознаванием с находкой PARSE-3 |
+| `footnote` (только в `Document.footnotes`) | `paragraph`+ | ровно одна ссылка `footnoteRef` из текста |
 
-Общие правила: UUID уникальны во всём документе (включая сноски, ячейки, строки и графы); `number` допустим только у `section`, `point`, `subpoint`, `appendix`, `tableRow`; `heading` — только у `section`, `appendix`; `changed_by` и `status` — у любой СЕ; у `repealed` текст сохраняется (MODEL-4).
+Общие правила:
+- UUID уникальны во всём документе (включая сноски, колонтитулы, ячейки, строки и графы);
+- у `section` и `appendix` есть `heading` или хотя бы один потомок (пустой СЕ некуда привязать при экспорте, ADR-0008);
+- `number` допустим только у `section`, `point`, `subpoint`, `appendix`, `tableRow`; `heading` — только у `section`, `appendix`;
+- `changed_by` и `status` — у любой СЕ; у `repealed` текст сохраняется (MODEL-4);
+- текст — NFC и символы XML 1.0 (п. 7); `SectionSetup.starts_at` — существующие листовые СЕ по порядку обхода.
 
 ### Пример `document.json` (договор из трёх пунктов; в файле — компактная форма, ADR-0007)
 
@@ -54,32 +71,34 @@ MODEL-1 требует дерево структурных единиц (СЕ) �
  "body":[
   {"id":"00000000-0000-4000-8000-000000000001","kind":"title","children":[
     {"id":"00000000-0000-4000-8000-000000000002","kind":"paragraph","style":"title",
-     "content":[{"text":"ДОГОВОР купли-продажи"}]}]},
+     "content":[{"t":"text","text":"ДОГОВОР купли-продажи"}]}]},
   {"id":"00000000-0000-4000-8000-000000000003","kind":"point",
-   "number":{"text":"1","format":"decimal","suffix":".","word":null,"source":"manual"},
+   "number":{"text":"1","format":"decimal","suffix":".","separator":"tab","source":"manual"},
    "children":[{"id":"00000000-0000-4000-8000-000000000004","kind":"paragraph","style":"point",
-     "content":[{"text":"Продавец передаёт, а Покупатель принимает "},{"text":"Объект","marks":{"b":true}},{"text":"."}]}]},
+     "content":[{"t":"text","text":"Продавец передаёт, а Покупатель принимает "},
+                {"t":"text","text":"Объект","marks":{"b":true}},{"t":"text","text":"."}]}]},
   {"id":"00000000-0000-4000-8000-000000000005","kind":"point","status":"repealed",
-   "number":{"text":"2","format":"decimal","suffix":".","word":null,"source":"manual"},
+   "number":{"text":"2","format":"decimal","suffix":".","separator":"tab","source":"manual"},
    "children":[{"id":"00000000-0000-4000-8000-000000000006","kind":"paragraph","style":"point",
-     "content":[{"text":"Утратил силу."}]}]},
+     "content":[{"t":"text","text":"Утратил силу."}]}]},
   {"id":"00000000-0000-4000-8000-000000000007","kind":"point",
-   "number":{"text":"3","format":"decimal","suffix":".","word":null,"source":"manual"},
+   "number":{"text":"3","format":"decimal","suffix":".","separator":"tab","source":"manual"},
    "children":[{"id":"00000000-0000-4000-8000-000000000008","kind":"paragraph","style":"point",
-     "content":[{"text":"Цена Объекта указана в сноске"},{"footnoteRef":"00000000-0000-4000-8000-000000000009"},{"text":"."}]}]}],
+     "content":[{"t":"text","text":"Цена Объекта указана в сноске"},
+                {"t":"footnoteRef","id":"00000000-0000-4000-8000-000000000009"},{"t":"text","text":"."}]}]}],
  "footnotes":[
   {"id":"00000000-0000-4000-8000-000000000009","kind":"footnote","children":[
-    {"id":"00000000-0000-4000-8000-00000000000a","kind":"paragraph","content":[{"text":"Без НДС."}]}]}],
- "sections":[{"pageWidth":7560000,"pageHeight":10692000,"orientation":"portrait",
-   "margins":{"top":720000,"right":360000,"bottom":720000,"left":1080000}}],
- "headersFooters":[]}
+    {"id":"00000000-0000-4000-8000-00000000000a","kind":"paragraph","content":[{"t":"text","text":"Без НДС."}]}]}],
+ "sections":[{"startsAt":"00000000-0000-4000-8000-000000000002",
+   "page":{"width":7560000,"height":10692000,"orientation":"portrait",
+           "margins":{"top":720000,"right":360000,"bottom":720000,"left":1080000}}}]}
 ```
 
-Поля со значением по умолчанию (`status: active`, пустые `marks`, `props`, `children`) не пишутся; правило единое для записи, поэтому форма каноническая. Точные имена полей фиксирует снимок `insta` в S1-08.
+Поля со значением по умолчанию (`status: active`, `word: null`, `insert_style: null`, пустые `marks`, `props`, `children`, `headersFooters`, `title_page: false`) не пишутся; правило единое для записи, поэтому форма каноническая. Точные имена полей фиксирует снимок `insta` в S1-08.
 
 ## Последствия
 
-- Узлы СЕ один к одному ложатся на узлы ProseMirror (этап 2); смена вида и структурные правки (`model::edit`, S1-09) — операции над деревом с проверкой `validate()`.
+- Узлы СЕ один к одному ложатся на узлы ProseMirror (этап 2); смена вида и структурные правки (`model::edit`, S1-09) — операции над деревом с проверкой `validate()`. Правки, удаляющие листовую СЕ, переносят `SectionSetup.starts_at` на следующую.
 - Сравнение (DIFF-1) — обход дерева с сопоставлением по UUID.
 - Подсчёт абзацев (MODEL-6) — функция над деревом, номера абзацев не хранятся: спорное правило п. 37 (план, раздел 8 п. 5) уточняется на этапе 4 без миграции формата.
-- Ячейки таблиц вне `children` — обходчики должны учитывать `cells` (одна функция обхода в `model`, остальные пользуются ей).
+- Ряд букв подпунктов и переход на цифры при нехватке букв (п. 19) — правило `model::numbering` (S1-06, ADR-0008 п. 2), модель хранит готовый `text`.

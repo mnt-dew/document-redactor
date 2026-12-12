@@ -110,7 +110,7 @@
   - (б) всегда текстовые номера: теряется нативная автонумерация (нарушает IO-7);
   - (в) **гибрид (рекомендуется):** нативный многоуровневый список по схеме нумерации профиля. Экспортёр прогоняет получившийся `numbering.xml` через тот же отрисовщик и сверяет номера с моделью. Где номер не совпадает (вставки «5(1)», пропуски, нестандартный ряд букв), для СЕ создаётся отдельный экземпляр `w:num` с `startOverride` или постоянным `lvlText` (например, `5(1).`). Номер-вставка с надстрочным индексом (настройка ED-3) пишется текстом с надстрочным фрагментом.
 - **Идентичность СЕ:**
-  - при экспорте каждая СЕ получает скрытую закладку `_rdk_<uuid без дефисов>` (36 символов, Word допускает до 40). При импорте UUID восстанавливается из закладки. Это и round-trip (IO-7), и основа сопоставления новой редакции (IO-6, этап 7);
+  - при экспорте каждая СЕ получает скрытую закладку `_rdk<k>_<uuid без дефисов>` с кодом вида `<k>` (38 символов, Word допускает до 40; в спайке S1-03 — `_rdk_<uuid>`, 37 символов), плюс карта структуры в `customXml` (ADR-0008 п. 3). При импорте UUID, вид и вложенность восстанавливаются из закладок и карты. Это и round-trip (IO-7), и основа сопоставления новой редакции (IO-6, этап 7);
   - вид СЕ дополнительно передаётся именованными стилями профиля: «Заголовок раздела», «Пункт», «Подпункт», «Абзац» (ED-2). Для распознавания это сильный признак (PARSE-2);
   - живучесть закладок при пересохранении в Word проверяет спайк S1-03.
 - **Что теряется** (без молчаливых потерь, каждый случай — предупреждение импорта):
@@ -146,7 +146,7 @@
 
 Номера и ряды (десятичные, римские, буквы русского алфавита, вставки `N(k)`) живут в `model::numbering`: они нужны и `io_docx` (которому `lang` недоступен), и редактору (ED-3), и NUM-2. В `lang` остаются слова: склонение и порядковые числительные (GEN-7).
 
-Новые внешние зависимости (версии через `=`, проверка `cargo deny`): `uuid` (v4), `zip`, `flate2` (rust_backend) / `miniz_oxide`, `quick-xml`, `unicode-normalization`, `rfd` (только `src-tauri`). Для S1-27 — `harfrust`, `skrifa` вместо `rustybuzz`, `ttf-parser`.
+Новые внешние зависимости (версии через `=`, проверка `cargo deny`): `uuid` (v4), `zip`, `flate2` (rust_backend) / `miniz_oxide`, `quick-xml`, `unicode-normalization`, `sha2` (имена вложений `.rdk`, ADR-0007), `rfd` (только `src-tauri`). Для S1-27 — `harfrust`, `skrifa` вместо `rustybuzz`, `ttf-parser`.
 
 ### 3.2. Rust: границы модулей
 
@@ -156,7 +156,8 @@ pub struct RdkFile { pub document: Document, pub card: DocumentCard, pub styles:
                      pub assets: BTreeMap<AssetId, Asset> }
 pub mod rdk {
     pub fn write(file: &RdkFile) -> Result<Vec<u8>, RdkError>;              // детерминированно
-    pub fn read(bytes: &[u8], limits: &container::Limits) -> Result<RdkFile, RdkError>; // миграции + validate()
+    pub fn read(bytes: &[u8], limits: &container::Limits) -> Result<RdkRead, RdkError>; // миграции + validate()
+    pub struct RdkRead { pub file: RdkFile, pub warnings: Vec<RdkWarning> } // assetUnreferenced, assetMissing (ADR-0007)
 }
 impl Document { pub fn validate(&self) -> Result<(), Vec<Invariant>>; }
 pub trait IdSource { fn next_id(&mut self) -> CeId; }      // RandomIds (v4) / SeqIds (тесты)
@@ -168,7 +169,7 @@ pub mod source {                                            // вход расп
     pub enum SourceBlock { Paragraph(SourceParagraph), Table(SourceTable) }
     pub struct SourceParagraph {
         pub index: u32, pub content: Vec<Inline>, pub style: Option<StyleId>, pub props: ParagraphProps,
-        pub auto_number: Option<AutoNumber>,               // { label: "2.1.", num_id, ilvl } — уже «отрисован»
+        pub auto_number: Option<AutoNumber>,               // { label: "2.1.", num_id, ilvl, suff, run_props } — уже «отрисован»
         pub id_hint: Option<CeId>,                         // из закладки _rdk_<uuid>
         pub kind_hint: Option<CeKind>,                     // из стиля профиля «Пункт» и т.п.
     }
@@ -215,6 +216,9 @@ export interface CeNumber {
   format: "decimal" | "decimalMulti" | "russianLower" | "russianUpper" | "latinLower"
         | "romanUpper" | "romanLower" | "insert" | "other";
   suffix: "." | ")" | "";
+  insertStyle: "brackets" | "superscript" | null; // только для format "insert" (п. 53); text всегда "5(1)"
+  separator: "tab" | "space" | "none";          // что после номера (w:suff)
+  runProps: RunProps | null;                    // оформление номера, если отличается от абзаца
   word: "razdel" | "glava" | "statya" | "podrazdel" | "punkt" | null; // «Глава I», «Статья 1»…
   source: "auto" | "manual";                    // автонумерация Word или набран вручную
 }
@@ -255,11 +259,13 @@ export interface SourceParagraphView { index: number; label: string | null; text
 export type FindingCode =
   | "headingOrPoint" | "numberGap" | "numberDuplicate" | "levelJump" | "mixedNumbering"
   | "unknownBlock" | "preambleBoundary" | "signaturesBoundary" | "partiesNotFound"
-  | "repealedText" | "titleNotFound";
+  | "repealedText" | "titleNotFound"
+  | "hiddenText" | "numberFormatUnsupported" | "bookmarkDuplicate";   // ADR-0008
 export interface Finding { id: string; ceId: CeId | null; code: FindingCode; resolved: boolean }
 export type ImportWarningCode =
   | "trackedChangesAccepted" | "trackedChangesRejected" | "commentsDropped" | "floatingObjectInlined"
-  | "objectDropped" | "unknownContentDropped" | "fieldResultOnly" | "fontSubstituted" | "strictOoxml";
+  | "objectDropped" | "unknownContentDropped" | "fieldResultOnly" | "fontSubstituted" | "strictOoxml"
+  | "endnotesAsFootnotes" | "unsafeLinkDropped" | "invalidCharsRemoved";   // ADR-0005, ADR-0008
 export interface ImportWarning { code: ImportWarningCode; count: number; ceId: CeId | null }
 
 export type StructureEdit =                     // model::edit; ED-9 на этапе 2 использует те же операции
@@ -392,7 +398,8 @@ documentClose(handle: string): Promise<void>
 **S1-06. Номера и подсчёт абзацев.** MODEL-3…6, ED-3 (данные), NUM-2 (основа).
 - Зависит от: S1-05.
 - Сделать: `model::numbering`:
-  - форматирование и разбор номеров: десятичные многоуровневые, римские, буквы русского алфавита (ряд — по итогам S1-03 и Приказа № 222 п. 19), латинские, вставки `5(1)` / `5¹`;
+  - форматирование и разбор номеров: десятичные многоуровневые, римские, буквы русского алфавита, латинские, вставки `5(1)` / `5¹` (каноническая запись `5(1)`, `insertStyle`);
+  - ряд букв — как у Word по итогам S1-03: 29 букв без ё, й, ъ, ь (ADR-0008 п. 2.4). `parse_label` понимает и удвоенные «аа», «бб» (так нумерует Word после «я»). `next_*` при 30-м подпункте сообщает о переполнении: по п. 19 Приказа № 222 подпункты такого пункта нумеруются цифрами (переход делает вызывающий);
   - `next_insert()`;
   - подсчёт абзацев СЕ: с первого абзаца самой СЕ (MODEL-6); преамбула не считается (MODEL-5); утратившие силу учитываются (MODEL-4).
 - Приёмка:
@@ -447,7 +454,9 @@ documentClose(handle: string): Promise<void>
 - Сделать:
   - `styles.xml`: `docDefaults`, `basedOn` (с защитой от циклов), стили абзаца и символа, `latentStyles` пропускаются;
   - прямое форматирование `pPr`/`rPr` → `ParagraphProps`/`RunProps` (выравнивание, отступы, интервалы и `lineRule`, `keepNext`, шрифт, кегль, начертания, индексы, цвет, выделение);
-  - перенос в `StyleProfile` документа; имена шрифтов — как в документе (ADR-0002 п. 4).
+  - перенос в `StyleProfile` документа; имена шрифтов — как в документе (ADR-0002 п. 4);
+  - стили профиля распознаются по `w:name`, а не по `w:styleId` (Word переименовывает id: `Punkt` → `a4`, S1-03);
+  - `w:compat` (`doNotExpandShiftReturn`, `compatibilityMode`) → `LayoutCompat`; `w:vanish` → марка `hidden` с находкой (ADR-0008).
 - Приёмка: снимки `insta` итоговых свойств на фикстурах; цикл `basedOn` не зависает.
 
 **S1-12. Нумерация Word (`numbering.xml`).** IO-1, MODEL-3; ADR-0008. Риск R-1.
@@ -544,7 +553,10 @@ documentClose(handle: string): Promise<void>
 - Зависит от: S1-20, S1-12, S1-03.
 - Сделать:
   - гибридная нумерация по ADR-0008 со сверкой через отрисовщик S1-12;
-  - отдельные `w:num` / постоянный `lvlText` для несовпадений, вставки `5(1)` и `5¹`;
+  - отдельные `w:num` / `abstractNum` для несовпадений, вставки `5(1)` и `5¹`, ≤ 9 уровней на список, отдельные списки для приложений и строк таблиц;
+  - фикстура сквозной нумерации пунктов положения (п. 22) с `<w:lvlRestart w:val="0"/>`;
+  - ручные номера (образец 12.1) → нативные с сохранением `w:suff`, оформления номера и отступов;
+  - карта структуры в `customXml`, `w:compat` в `settings.xml`, фильтр символов вне XML 1.0 (`proptest`);
   - закладки `_rdk_<uuid>` на каждой СЕ.
 - Приёмка: `proptest`: для случайного дерева с вставками, утратившими силу СЕ и пропусками номера после экспорта и отрисовки совпадают с моделью.
 
@@ -567,7 +579,9 @@ documentClose(handle: string): Promise<void>
   - команды `documentOpen`, `documentSave`, `documentSaveAs`, `documentExportDocx`, `documentClose`;
   - новые `ErrorCode`, правка ADR-0003 п. 3–4;
   - capabilities, `security_config.rs`, `dragDropEnabled: false`, `deny.toml` под `rfd`;
-  - логи — только коды ошибок и размеры, без имён файлов с ПДн и текста (NFR-5).
+  - логи — только коды ошибок и размеры, без имён файлов с ПДн и текста (NFR-5);
+  - правило в `tools/check-arch`: `std::fs` в `src-tauri` не используется (файлы — только через `rdk-storage::file`, ADR-0009 п. 6);
+  - `write_atomic`: файл занят Word, «только чтение», временные `.~rdk-*.tmp`, ошибка `fsync` каталога на CIFS — по ADR-0009 п. 6, на каждый случай тест.
 - Приёмка:
   - тесты команд без диалога (подмена выбора файла в тестах);
   - атомарная запись не оставляет частичного файла при ошибке;
@@ -631,8 +645,8 @@ documentClose(handle: string): Promise<void>
 - Исполнитель: `implementer`, затем `reviewer` (аудит безопасности разбора входных файлов целиком).
 - Зависит от: S1-08, S1-14.
 - Сделать:
-  - `fuzz/` (не член workspace): цели `read_docx`, `rdk::read`, `container`, отрисовщик нумерации; начальный корпус — фикстуры;
-  - задание `fuzz` в `.github/workflows/check.yml` (ubuntu, nightly, по 5 минут на цель, по расписанию и вручную);
+  - `fuzz/` (не член workspace): цели `read_docx`, `rdk::read`, `container`, `mc:AlternateContent`, отрисовщик нумерации; начальный корпус — фикстуры, **только синтетические или обезличенные** (не из `docs/client-samples/`);
+  - задание `fuzz` в `.github/workflows/check.yml` (ubuntu, закреплённый nightly): 60 с на цель при push в `develop` с изменениями разборщиков; 5 минут на цель — вручную (`workflow_dispatch`) и по расписанию (только `main`), ADR-0005 п. 8;
   - stable-тест в `cargo test`, прогоняющий корпус и `fuzz/regressions/`;
   - `CLAUDE.md` — команда запуска.
 - Приёмка: 30 минут на цель без падений (отчёт); найденные падения исправлены и добавлены в регрессии; отчёт reviewer без критичных замечаний.
@@ -717,6 +731,7 @@ S1-01 → S1-05 → S1-10 → S1-11 → S1-12 → S1-13 → S1-15 → S1-16 → 
    - *Если файла Word нет:* откройте PDF в Word (Файл → Открыть, Word сам предложит преобразовать) и сохраните как `.docx`. Нумерация тогда будет «ручной», а проверку автонумерации Word дополним синтетическими документами. Это слабее, поэтому лучше оригинал.
    - **Ответ (12.12.2026):** `.docx` предоставлен (`docs/client-samples/`, сохранён в Microsoft Word). Текст совпадает с PDF: 8 разделов, пункты 1.1…7.5.1, все места правок 12.1 на месте. **Нумерация во всём файле набрана вручную** (нет ни одного `w:numPr`), есть 2 таблицы, колонтитул, сноски/концевые сноски пустые. Следствие: образец 12.1 проверяет распознавание ручных номеров (S1-15), а автонумерацию Word (S1-12, риск R-1) проверяем только на синтетических документах из S1-03/S1-19.
 2. *(Не срочно, влияет на тестирование, S1-03.)* В каких программах вы и ваши контрагенты обычно готовите документы: Microsoft Word, Р7-Офис, LibreOffice, МойОфис? Если не только в Word — можно ли получить пару обезличенных документов, сохранённых в этих программах?
+3. *(Не срочно, не блокирует этап 1; задать до этапа 4.)* Пп. 52–53 Приказа № 222 касаются изображения номеров структурных единиц (в том числе вставок «5(1)»/«5¹») в тексте изменяющего акта. Нужна ли при экспорте в Word опция «номера обычным текстом» (без автонумерации Word — так номера не «поедут» у контрагента), или достаточно автонумерации по IO-7? По умолчанию — автонумерация (ADR-0008).
 
 Ручные проверки (выполняет заказчик по готовым инструкциям, это не вопросы): спайк в Word (S1-03), открытие экспорта в Word (S1-22), экран «Проверьте структуру» (S1-25).
 
@@ -749,3 +764,5 @@ S1-01 → S1-05 → S1-10 → S1-11 → S1-12 → S1-13 → S1-15 → S1-16 → 
 8. **MODEL-8 перечисляет состав `.rdk`.** План добавляет служебную запись `mimetype` (ADR-0007). Предложение: дописать её в MODEL-8 при следующей правке ТЗ.
 9. **Шрифт Calibri/Aptos во входящих DOCX** (ADR-0002 п. 3: Carlito «на этапе 1, если нужен для импорта»). На этапе 1 имена шрифтов только сохраняются, раскладки импортированных документов нет, поэтому Carlito переносится на этап 2. Для Aptos (шрифт Word по умолчанию с 2024 года) метрически совместимой свободной замены нет — риск для этапа 2.
 10. **Непринятые исправления во входящем DOCX** до этапа 2 (ED-6) не сохраняются как исправления: пользователь при импорте выбирает «принять все» или «отклонить все» (S1-14, S1-25). На этапе 2 — импорт с сохранением исправлений.
+11. **Ряд букв подпунктов (п. 19 Приказа № 222).** Приказ говорит о «строчных буквах русского алфавита» без перечня исключений, а Word (S1-03) пропускает ё, й, ъ, ь и после «я» переходит на «аа», хотя по п. 19 при нехватке букв нужны цифры. Решение по умолчанию: ряд Word из 29 букв, переход на цифры при 30-м подпункте делает генерация (ADR-0008 п. 2.4). Если в практике заказчика пропускаются другие буквы (например, ещё «ы»), правка — только в `model::numbering`. Уточнить вместе с вопросом 3 раздела 6.
+12. **Опция экспорта «номера текстом»** (пп. 52–53 Приказа № 222) — вопрос 3 раздела 6, не решается на этапе 1.
