@@ -7,6 +7,7 @@ use serde::Serialize;
 
 /// Код ошибки для интерфейса.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     InvalidArgument,
@@ -19,9 +20,11 @@ pub enum ErrorCode {
 
 /// Ошибка команды ядра: `{ code, message }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[error("{message}")]
 pub struct CoreError {
     pub code: ErrorCode,
+    /// По-русски, для пользователя; без текста документа, путей и персональных данных (NFR-5).
     pub message: String,
 }
 

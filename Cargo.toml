@@ -21,6 +21,10 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 # SHA-256 файлов шрифтов (fontSetHash, ADR-0002 п. 5). Та же версия уже есть в дереве через tauri-codegen.
 sha2 = { version = "=0.11.3", default-features = false }
+# Генерация типов TypeScript из Rust (ADR-0003 п. 1–2). Версия закреплена: от неё зависит
+# побайтовый вид сгенерированных файлов в ui/src/core/generated/. Подключается только под
+# feature `ts` и в dev-dependencies — в релизную сборку не попадает.
+ts-rs = { version = "=12.0.1", default-features = false, features = ["serde-compat"] }
 
 # Общие правила линтеров для всех crates (ТЗ 4.2: forbid(unsafe_code); без unwrap()/expect()
 # вне тестов). Исключения для тестов — в clippy.toml.

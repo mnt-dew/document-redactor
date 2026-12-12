@@ -11,6 +11,11 @@ default-run = "redakcia"
 name = "redakcia_app"
 path = "src/lib.rs"
 
+[features]
+# Derive `ts_rs::TS` для типов контракта вне тестов (ADR-0003 п. 1). В тестах derive
+# включён всегда (через dev-dependencies), чтобы `cargo test` сверял сгенерированные типы.
+ts = ["dep:ts-rs"]
+
 [[bin]]
 name = "redakcia"
 path = "src/main.rs"
@@ -28,15 +33,21 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+ts-rs = { workspace = true, optional = true }
 
 # Название и версия Windows (на Linux читаем /etc/os-release сами).
 [target.'cfg(windows)'.dependencies]
 os_info = { version = "3", default-features = false }
 
 [dev-dependencies]
+# Mock-среда Tauri (`tauri::test`) для проверки регистрации команд
+# (tests/commands_registered.rs). Только в тестах, в релиз не попадает.
+tauri = { version = "=2.13.0", features = ["test"] }
 serde_json = { workspace = true }
 # Разбор Cargo.toml в тесте конфигурации; crate уже есть в дереве зависимостей через tauri-utils.
 toml = { workspace = true }
+# Генерация и сверка типов TypeScript (src/contract.rs, ADR-0003 п. 2).
+ts-rs = { workspace = true }
 
 [lints]
 workspace = true

@@ -145,6 +145,44 @@ fn capabilities_are_minimal() {
     }
 }
 
+/// Идентификаторы разрешений из всех файлов capabilities.
+fn permission_ids() -> Vec<String> {
+    let mut ids = Vec::new();
+    for (_, cap) in capabilities() {
+        for perm in cap["permissions"].as_array().unwrap() {
+            let id = match perm {
+                Value::String(s) => s.clone(),
+                other => other["identifier"].as_str().unwrap().to_owned(),
+            };
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+/// Каждая команда ядра разрешена как `allow-<имя-через-дефис>`, и нет разрешений
+/// `allow-*` для команд вне списка (ADR-0003 п. 5, SHELL-1).
+#[test]
+fn capabilities_match_commands() {
+    let ids = permission_ids();
+    let expected: Vec<String> = redakcia_app::commands::COMMANDS
+        .iter()
+        .map(|c| format!("allow-{}", c.replace('_', "-")))
+        .collect();
+    for id in &expected {
+        assert!(
+            ids.contains(id),
+            "команда не разрешена в capabilities: {id}"
+        );
+    }
+    for id in ids.iter().filter(|id| id.starts_with("allow-")) {
+        assert!(
+            expected.contains(id),
+            "разрешение {id} для команды вне commands::COMMANDS"
+        );
+    }
+}
+
 #[test]
 fn no_forbidden_plugins_or_devtools_in_dependencies() {
     let text = fs::read_to_string(manifest_dir().join("Cargo.toml")).unwrap();

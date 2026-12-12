@@ -1,5 +1,7 @@
 // Единственная точка вызова команд ядра (ADR-0003 п. 4, SHELL-1).
 // Только этот файл может импортировать @tauri-apps/* — проверяется ESLint.
+// Каждая экспортируемая функция — обёртка ровно одной команды из
+// generated/commands.json; соответствие проверяет api.test.ts.
 import { invoke } from "@tauri-apps/api/core";
 import type { AppInfo } from "./types";
 

@@ -223,7 +223,7 @@ protoExportPdf(sessionId: string): Promise<{ fileName: string }> // файл п�
   - `ui/src/core/api.ts` с обёрткой `appInfo`;
   - Vitest-тест сверки команд;
   - ESLint-правило запрета импорта `@tauri-apps/api` вне `api.ts`.
-- Приёмка: изменение поля в Rust без перегенерации валит `scripts/check.*`, а импорт `@tauri-apps/api` в другом файле валит `pnpm lint`.
+- Приёмка: изменение поля в Rust без перегенерации валит `cargo test` (тест `export_bindings`, входит в `scripts/check.*`), а импорт `@tauri-apps/api` в другом файле валит `pnpm lint`.
 
 **S0-06. Цепочка поставок.** ТЗ 4.2 («Цепочка поставок»), SHELL-3, SEC-5. ADR-0004.
 - Зависит от: S0-03.
@@ -238,6 +238,8 @@ protoExportPdf(sessionId: string): Promise<{ fileName: string }> // файл п�
 - Сделать:
   - `scripts/check.ps1` и `scripts/check.sh` полного состава из ADR-0004 п. 1;
   - `scripts/check-deps.*`: проверка таблицы 2.1 и наличия `#![forbid(unsafe_code)]` во всех корневых файлах crates;
+  - `cargo clippy -p redakcia-app --features ts -- -D warnings` — чтобы сборка с feature `ts` не ломалась незаметно (замечание ревью S0-05);
+  - сверка сгенерированных типов уже входит в `cargo test` (тест `export_bindings`, ADR-0003 п. 2). Необязательная дополнительная страховка: перегенерация с `RDK_UPDATE_BINDINGS=1` и `git diff --exit-code ui/src/core/generated`;
   - понятный вывод: какая проверка упала.
 - Приёмка: оба скрипта проходят на чистом клоне в Windows и в Linux. Нарушение каждой проверки по отдельности (по одному на вид) даёт ненулевой код выхода.
 

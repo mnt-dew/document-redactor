@@ -22,7 +22,11 @@
 ## Решение
 
 1. **`ts-rs`.** Derive подключается в crates под feature `ts` (по умолчанию выключена), чтобы релизная сборка ядра не зависела от `ts-rs`.
-2. **Генерация** запускается тестом `cargo test --features ts -p <crate> export_bindings` в каталог `ui/src/core/generated/`. Сгенерированные файлы коммитятся. Скрипт проверки (`scripts/check.*`) запускает генерацию заново и падает, если `git diff` по этому каталогу не пуст.
+2. **Генерация и сверка.** Файлы в `ui/src/core/generated/` (типы и `commands.json`) создаёт модуль `src-tauri/src/contract.rs` и коммитятся. Тест `contract::tests::export_bindings` по умолчанию **сверяет** их с текущими типами Rust и падает, если файл отличается, отсутствует или лишний; записывает файлы он только при `RDK_UPDATE_BINDINGS=1`. В тестах derive `TS` включён всегда (ts-rs подключён и в dev-dependencies), поэтому сверка идёт в обычном `cargo test --workspace`, без `--features ts`; feature `ts` нужна только для derive вне тестов. Перегенерация из корня репозитория:
+   - bash: `RDK_UPDATE_BINDINGS=1 cargo test -p redakcia-app export_bindings`;
+   - PowerShell: `$env:RDK_UPDATE_BINDINGS=1; cargo test -p redakcia-app export_bindings; Remove-Item Env:RDK_UPDATE_BINDINGS`.
+
+   Doc-комментарии `///` к типам контракта тоже попадают в сгенерированные файлы (JSDoc), их правка требует перегенерации. Каталог `generated/` целиком генерируемый: ручные правки и посторонние файлы в нём не допускаются.
 3. **Числа.** `ts-rs` по умолчанию превращает `i64`/`u64` в `bigint`, а `serde_json` отдаёт обычное число, и типы расходятся. Поэтому в API используются `i32`/`u32`. Там, где нужен 64-битный тип, ставится явная аннотация `#[ts(type = "number")]` с проверкой диапазона (< 2^53) или тип строки.
 4. **Слой команд.**
    - Команды Tauri объявляются только в `src-tauri/src/commands/`. Это тонкие обёртки: проверка аргументов, вызов crate ядра, преобразование ошибки.

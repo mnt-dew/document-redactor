@@ -16,6 +16,8 @@ compile_error!(
 );
 
 pub mod commands;
+#[cfg(any(test, feature = "ts"))]
+pub mod contract;
 pub mod error;
 pub mod logging;
 pub mod navigation;
@@ -30,20 +32,25 @@ pub const MAIN_WINDOW: &str = "main";
 
 /// Запускает приложение. Возвращает ошибку, если окно или среда Tauri не поднялись.
 pub fn run() -> Result<(), tauri::Error> {
-    tauri::Builder::default()
-        .setup(|app| {
-            logging::init(app.handle());
-            logging::install_panic_hook();
-            tracing::info!(
-                version = env!("CARGO_PKG_VERSION"),
-                os = std::env::consts::OS,
-                "приложение запущено"
-            );
-            create_main_window(app)?;
-            Ok(())
-        })
-        .invoke_handler(tauri::generate_handler![commands::app_info::app_info])
-        .run(tauri::generate_context!())
+    let builder = tauri::Builder::default().setup(|app| {
+        logging::init(app.handle());
+        logging::install_panic_hook();
+        tracing::info!(
+            version = env!("CARGO_PKG_VERSION"),
+            os = std::env::consts::OS,
+            "приложение запущено"
+        );
+        create_main_window(app)?;
+        Ok(())
+    });
+    register_commands(builder).run(tauri::generate_context!())
+}
+
+/// Регистрирует обработчики всех команд из [`commands::COMMANDS`] (ADR-0003 п. 4).
+/// Отдельная функция — чтобы тест `tests/commands_registered.rs` проверял тот же
+/// `generate_handler!` на mock-среде Tauri.
+pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    builder.invoke_handler(tauri::generate_handler![commands::app_info::app_info])
 }
 
 /// Создаёт главное окно из конфигурации (`create: false`) и вешает белый список навигации:

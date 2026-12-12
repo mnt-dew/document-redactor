@@ -23,14 +23,14 @@
 - S0-01…S0-04 — workspace, заглушки crates, оболочка Tauri, каркас UI; окно открывается на Windows (коммит 28c70a2).
 - S0-34 — шрифты: PT Astra Serif, 0 расхождений метрик с Times New Roman; ADR-0002 принят; отчёт `docs/research/fonts.md`.
 - S0-20, S0-21 — прототип раскладки `crates/layout` (коммиты 1ae4b74, ca819aa). K4: 108 страниц за ~33 мс (порог 500 мс). **Готово на Windows, ждёт Linux-прогона (K2).**
+- S0-05 — контракт ядро ↔ интерфейс: типы TS генерируются из Rust (ts-rs) в `ui/src/core/generated/`, сверка в `cargo test` (`export_bindings`), список команд `names.rs` → `commands.json` ↔ `api.ts` (Vitest), регистрация и capabilities проверяются тестами.
 
 **Следующие (по порядку):**
-1. S0-05 — генерация типов ts-rs, `ui/src/api.ts` (ADR-0003).
-2. S0-06 — cargo-deny/audit. Учесть М-13: targets только `x86_64-pc-windows-msvc` и `x86_64-unknown-linux-gnu`.
-3. S0-07 — check-скрипты. Учесть `tools/*` в таблице связей (план, п. 2.1).
-4. S0-22, S0-23, S0-24 — прототипы: постраничный вид, редактор на ProseMirror, PDF.
-5. S0-32 — прототип блокировок/атомарности хранилища (локально).
-6. S0-12, S0-13, S0-08, S0-09, S0-11 (Windows-часть).
+1. S0-06 — cargo-deny/audit. Учесть М-13: targets только `x86_64-pc-windows-msvc` и `x86_64-unknown-linux-gnu`.
+2. S0-07 — check-скрипты. Учесть `tools/*` в таблице связей (план, п. 2.1) и clippy с `--features ts`.
+3. S0-22, S0-23, S0-24 — прототипы: постраничный вид, редактор на ProseMirror, PDF.
+4. S0-32 — прототип блокировок/атомарности хранилища (локально).
+5. S0-12, S0-13, S0-08, S0-09, S0-11 (Windows-часть).
 
 **Отложено до появления ВМ Linux:** S0-10, S0-25, S0-30, S0-31, S0-33, Linux-часть S0-11, проверка K2.
 

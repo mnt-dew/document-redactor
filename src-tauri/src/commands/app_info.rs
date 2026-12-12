@@ -9,6 +9,7 @@ compile_error!("Целевые платформы — Windows и Linux (ТЗ 4.1
 
 /// Семейство ОС.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum OsKind {
     Windows,
@@ -17,13 +18,16 @@ pub enum OsKind {
 
 /// Движок WebView.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum WebviewEngine {
     Webview2,
     Webkitgtk,
 }
 
+/// Движок и версия WebView.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 pub struct WebviewInfo {
     pub engine: WebviewEngine,
     pub version: String,
@@ -31,6 +35,7 @@ pub struct WebviewInfo {
 
 /// Сведения о приложении для строки состояния и диагностики.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(any(test, feature = "ts"), derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     pub app_version: String,
@@ -39,8 +44,9 @@ pub struct AppInfo {
     /// Например, «Windows 11 Pro (10.0.26100)», «Astra Linux 1.8», «RED OS 8».
     pub os_release: String,
     pub webview: WebviewInfo,
-    /// Хэш набора поставляемых шрифтов (ADR-0002). Вычисляется модулем `layout`
-    /// начиная с S0-20; до этого — пустая строка.
+    /// Хэш набора поставляемых шрифтов (ADR-0002 п. 5). Модуль `layout` вычисляет его
+    /// с S0-20, но оболочка подключит `layout` только в S0-22 (команда
+    /// `protoLayoutOpen`); до этого — пустая строка.
     pub font_set_hash: String,
 }
 
