@@ -19,20 +19,19 @@ Tauri 2. Ядро на Rust (`crates/*`, `#![forbid(unsafe_code)]`) — вся �
 - `docs/client-samples/` содержит персональные данные — не коммитить, в тесты только обезличенное.
 
 ## Команды
-Разработка — на Windows (окружение и версии — `docs/STATUS.md`).
+Разработка — на Windows. Установка окружения — `docs/dev/setup.md`.
 
 Из `ui/`:
 - `pnpm install --frozen-lockfile`
-- `pnpm tauri dev` — запуск приложения
+- `pnpm tauri dev` — запуск приложения (с прототипами этапа 0, feature `proto`)
 - `pnpm tauri build --no-bundle` — сборка без установщика
 - `pnpm lint`, `pnpm typecheck`, `pnpm test`
 
-Из корня:
-- Всё сразу: `scripts\check.ps1` (Windows) / `scripts/check.sh` (Linux)
-- `cargo fmt --all --check`
-- `cargo clippy --workspace --all-targets --locked -- -D warnings`
-- `cargo test --workspace --locked`
-- `cargo deny --locked check`, `cargo audit` (цепочка поставок; установка: `cargo install --locked cargo-deny cargo-audit`); из `ui/` — `pnpm audit --prod`
+Из корня (`.ps1` — через `powershell -ExecutionPolicy Bypass -File …`):
+- Все проверки: `scripts\check.ps1` (Windows) / `scripts/check.sh` (Linux); в конце — список упавших
+- Установщики NSIS и MSI: `scripts\bundle-windows.ps1` → `target\release\bundle\`
+- E2E-смоук: `scripts\e2e.ps1 [-NoBuild]` — нужен `tauri-driver` 2.2.0, на время сборки закрыть `pnpm tauri dev` (`tests/e2e/README.md`)
+- Точечно: `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo test --workspace --locked`; `cargo deny --locked check`; `cargo audit`; из `ui/` — `pnpm audit --prod`
 - Замер K4: `cargo run --release -p rdk-layout --features corpus --example k4 -- 30`
 
 Релиз — только через `pnpm tauri build`: обычный `cargo build --release` намеренно падает (`compile_error`).
