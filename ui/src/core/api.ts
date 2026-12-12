@@ -3,7 +3,13 @@
 // Каждая экспортируемая функция — обёртка ровно одной команды из
 // generated/commands.json; соответствие проверяет api.test.ts.
 import { invoke } from "@tauri-apps/api/core";
-import type { AppInfo, ProtoDocument, ProtoLayoutDocument } from "./types";
+import type {
+  AppInfo,
+  LayoutDelta,
+  LayoutPatch,
+  ProtoDocument,
+  ProtoLayoutDocument,
+} from "./types";
 
 /** Версии приложения и ядра, ОС и WebView (команда `app_info`). */
 export function appInfo(): Promise<AppInfo> {
@@ -16,4 +22,17 @@ export function appInfo(): Promise<AppInfo> {
  */
 export function protoLayoutOpen(document: ProtoDocument): Promise<ProtoLayoutDocument> {
   return invoke<ProtoLayoutDocument>("proto_layout_open", { document });
+}
+
+/**
+ * Прототип P-1 (S0-23, вариант C1): пересчёт изменённых абзацев открытого сеанса
+ * (команда `proto_layout_update`). Ответ — только изменившиеся страницы.
+ */
+export function protoLayoutUpdate(patch: LayoutPatch): Promise<LayoutDelta> {
+  return invoke<LayoutDelta>("proto_layout_update", { patch });
+}
+
+/** Прототип P-1 (S0-23): закрытие сеанса раскладки (команда `proto_layout_close`). */
+export function protoLayoutClose(sessionId: string): Promise<void> {
+  return invoke<undefined>("proto_layout_close", { sessionId });
 }

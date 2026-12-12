@@ -30,7 +30,7 @@ use crate::LayoutError;
 use crate::fonts::{FontSet, font_set};
 use crate::shaping::{Cluster, Shaper, StyleKey};
 use crate::types::{
-    Align, LayoutCompat, LayoutRequest, LayoutResult, LineBox, PageGeometry, PageLayout,
+    Align, LayoutCompat, LayoutRequest, LayoutResult, LineBox, LineFont, PageGeometry, PageLayout,
     ParagraphInput, Timings,
 };
 use crate::units::{Emu, LINE_240, half_pt_to_emu, units_to_emu};
@@ -59,6 +59,8 @@ fn is_trailing_space(c: char) -> bool {
 #[derive(Debug, Clone, Copy)]
 struct Style {
     key: StyleKey,
+    /// Кегль в полупунктах (для шрифта пустой строки, `LineBox::empty_font`).
+    size_half_pt: u16,
     upm: u16,
     ascent: i64,
     descent: i64,
@@ -68,7 +70,7 @@ struct Style {
 }
 
 /// Абзац после shaping.
-struct Prepared {
+pub(crate) struct Prepared {
     text: String,
     styles: Vec<Style>,
     clusters: Vec<Cluster>,
@@ -95,6 +97,7 @@ fn make_style(
     let gap = i64::from(m.line_gap).max(0);
     Ok(Style {
         key: StyleKey { face, size_emu },
+        size_half_pt,
         upm: m.units_per_em,
         ascent: units_to_emu(asc, size_emu, m.units_per_em),
         descent: units_to_emu(desc, size_emu, m.units_per_em),
@@ -139,7 +142,7 @@ pub fn paragraph_strut(p: &ParagraphInput) -> StrutStyle<'_> {
     }
 }
 
-fn prepare(
+pub(crate) fn prepare(
     fonts: &FontSet,
     shaper: &mut Shaper<'_>,
     p: &ParagraphInput,
@@ -247,7 +250,7 @@ impl Acc {
 
 /// Строка абзаца в индексах кластеров.
 #[derive(Debug, Clone, Copy)]
-struct RawLine {
+pub(crate) struct RawLine {
     start: usize,
     /// Конец без висячих пробелов.
     body_end: usize,
@@ -302,7 +305,7 @@ fn push_range(acc: &mut Acc, styles: &[Style], clusters: &[Cluster], from: usize
 }
 
 /// Перенос строк абзаца (жадный, first-fit).
-fn break_lines(p: &Prepared, first_avail: i64, avail: i64) -> Vec<RawLine> {
+pub(crate) fn break_lines(p: &Prepared, first_avail: i64, avail: i64) -> Vec<RawLine> {
     let clusters = &p.clusters;
     let styles = &p.styles;
     // Точки переноса в индексах кластеров: (конец куска, принудительный разрыв).
@@ -446,6 +449,33 @@ fn break_lines(p: &Prepared, first_avail: i64, avail: i64) -> Vec<RawLine> {
     }
     lines
 }
+/// Стиль пустой строки (диапазон `[start..start)`): символ в этой позиции, иначе последний
+/// символ абзаца (пустая строка после принудительного разрыва в конце абзаца, как `<w:br/>`
+/// в Word берёт оформление разрыва), у пустого абзаца — strut ([`paragraph_strut`]).
+fn empty_line_style(p: &Prepared, line: &RawLine) -> u16 {
+    p.clusters
+        .get(line.start)
+        .or_else(|| p.clusters.last())
+        .map_or(p.default_style, |c| c.style)
+}
+
+/// Шрифт пустой строки для интерфейса (`LineBox::empty_font`): по нему интерфейс строит
+/// высоту строки и курсора (S0-23).
+fn empty_line_font(fonts: &FontSet, p: &Prepared, line: &RawLine) -> Option<LineFont> {
+    if line.start != line.end {
+        return None;
+    }
+    let style = p.styles.get(usize::from(empty_line_style(p, line)))?;
+    let face = style.key.face;
+    let (bold, italic) = fonts.face_style(face)?;
+    Some(LineFont {
+        layout_family: fonts.family_name(face)?.to_owned(),
+        size_half_pt: style.size_half_pt,
+        bold,
+        italic,
+    })
+}
+
 /// Вертикальные метрики строки: (высота, смещение базовой линии от верха строки).
 fn line_metrics(p: &Prepared, line: &RawLine, spacing240: u16) -> (i64, i64) {
     let mut ascent = 0i64;
@@ -460,11 +490,7 @@ fn line_metrics(p: &Prepared, line: &RawLine, spacing240: u16) -> (i64, i64) {
     };
     let range = p.clusters.get(line.start..line.end).unwrap_or(&[]);
     if range.is_empty() {
-        add(p
-            .clusters
-            .get(line.start)
-            .or_else(|| p.clusters.last())
-            .map_or(p.default_style, |c| c.style));
+        add(empty_line_style(p, line));
     }
     for c in range {
         add(c.style);
@@ -479,19 +505,21 @@ fn to_emu(v: i64) -> Result<Emu, LayoutError> {
 }
 
 /// Раскладывает абзацы по страницам.
-struct Pager<'a> {
+pub(crate) struct Pager<'a> {
     geom: &'a PageGeometry,
     compat: LayoutCompat,
+    fonts: &'a FontSet,
     pages: Vec<PageLayout>,
     lines: Vec<LineBox>,
     y: i64,
 }
 
 impl<'a> Pager<'a> {
-    fn new(geom: &'a PageGeometry, compat: LayoutCompat) -> Self {
+    pub(crate) fn new(geom: &'a PageGeometry, compat: LayoutCompat, fonts: &'a FontSet) -> Self {
         Self {
             geom,
             compat,
+            fonts,
             pages: Vec::new(),
             lines: Vec::new(),
             y: i64::from(geom.margin_top_emu),
@@ -517,7 +545,7 @@ impl<'a> Pager<'a> {
         Ok(())
     }
 
-    fn place(
+    pub(crate) fn place(
         &mut self,
         para: &ParagraphInput,
         p: &Prepared,
@@ -580,6 +608,7 @@ impl<'a> Pager<'a> {
                 height_emu: to_emu(height)?,
                 extra_word_spacing_emu: to_emu(extra)?,
                 hyphen: line.hyphen,
+                empty_font: empty_line_font(self.fonts, p, line),
             });
             self.y += height;
         }
@@ -591,7 +620,7 @@ impl<'a> Pager<'a> {
         Ok(())
     }
 
-    fn finish(mut self) -> Result<Vec<PageLayout>, LayoutError> {
+    pub(crate) fn finish(mut self) -> Result<Vec<PageLayout>, LayoutError> {
         if !self.lines.is_empty() || self.pages.is_empty() {
             self.new_page()?;
         }
@@ -599,7 +628,7 @@ impl<'a> Pager<'a> {
     }
 }
 
-fn micros(d: Duration) -> u32 {
+pub(crate) fn micros(d: Duration) -> u32 {
     u32::try_from(d.as_micros()).unwrap_or(u32::MAX)
 }
 
@@ -611,7 +640,7 @@ pub fn layout(req: &LayoutRequest) -> Result<LayoutResult, LayoutError> {
     let mut shaper = Shaper::new(fonts);
     let mut shaping = Duration::ZERO;
     let mut breaking = Duration::ZERO;
-    let mut pager = Pager::new(&req.geometry, req.compat);
+    let mut pager = Pager::new(&req.geometry, req.compat, fonts);
     let content_w = i64::from(req.geometry.content_width());
     for para in &req.paragraphs {
         let ts = Instant::now();

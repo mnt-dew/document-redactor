@@ -5,6 +5,10 @@
  */
 export type ProtoRun = { text: string,
 /**
+ * Имя шрифта из документа (как в `RunInput.fontFamily`), например «Times New Roman».
+ */
+fontFamily: string,
+/**
  * Поставляемая гарнитура после подстановки (ADR-0002 п. 3), например «PT Astra Serif».
  */
 layoutFamily: string,

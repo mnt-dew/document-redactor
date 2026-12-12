@@ -13,11 +13,20 @@ pub const APP_COMMANDS: &[&str] = &["app_info"];
 /// Команды прототипов этапа 0: только в сборке с feature `proto` (`pnpm tauri dev`),
 /// в `pnpm tauri build` их нет. Порядок — алфавитный.
 #[allow(dead_code)] // в build.rs используется только COMMANDS
-pub const PROTO_COMMANDS: &[&str] = &["proto_layout_open"];
+pub const PROTO_COMMANDS: &[&str] = &[
+    "proto_layout_close",
+    "proto_layout_open",
+    "proto_layout_update",
+];
 
 /// Команды, зарегистрированные в этой сборке (`APP_COMMANDS`, а с feature `proto` — и
 /// `PROTO_COMMANDS`). Порядок — алфавитный. Соответствие проверяет `contract.rs`.
 #[cfg(not(feature = "proto"))]
 pub const COMMANDS: &[&str] = APP_COMMANDS;
 #[cfg(feature = "proto")]
-pub const COMMANDS: &[&str] = &["app_info", "proto_layout_open"];
+pub const COMMANDS: &[&str] = &[
+    "app_info",
+    "proto_layout_close",
+    "proto_layout_open",
+    "proto_layout_update",
+];

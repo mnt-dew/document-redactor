@@ -4,6 +4,12 @@ import type { PageGeometry } from "./PageGeometry";
 import type { ProtoParagraph } from "./ProtoParagraph";
 
 /**
- * Документ для постраничного вида: геометрия, абзацы и результат раскладки ядра.
+ * Документ для постраничного вида: сеанс раскладки, геометрия, абзацы и результат
+ * раскладки ядра.
  */
-export type ProtoLayoutDocument = { geometry: PageGeometry, paragraphs: Array<ProtoParagraph>, layout: LayoutResult, };
+export type ProtoLayoutDocument = {
+/**
+ * Сеанс для `proto_layout_update`/`proto_layout_close` (S0-23). Открыто не больше
+ * [`MAX_SESSIONS`] сеансов: при открытии сверх лимита закрывается самый давний.
+ */
+sessionId: string, geometry: PageGeometry, paragraphs: Array<ProtoParagraph>, layout: LayoutResult, };

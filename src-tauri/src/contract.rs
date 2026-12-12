@@ -20,7 +20,10 @@ use crate::commands::proto_layout::{
 };
 use crate::commands::{APP_COMMANDS, PROTO_COMMANDS};
 use crate::error::{CoreError, ErrorCode};
-use rdk_layout::{LayoutResult, LineBox, PageGeometry, PageLayout, Timings};
+use rdk_layout::{
+    Align, LayoutDelta, LayoutPatch, LayoutResult, LineBox, LineFont, PageGeometry, PageLayout,
+    ParagraphInput, RunInput, Timings,
+};
 
 /// Имя файла со списком команд в каталоге сгенерированных файлов.
 pub const COMMANDS_FILE: &str = "commands.json";
@@ -52,14 +55,20 @@ pub enum ContractError {
 pub fn render() -> Result<Vec<GeneratedFile>, ContractError> {
     let cfg = Config::new();
     let mut files = vec![
+        type_file::<Align>(&cfg)?,
         type_file::<AppInfo>(&cfg)?,
         type_file::<CoreError>(&cfg)?,
         type_file::<ErrorCode>(&cfg)?,
+        type_file::<LayoutDelta>(&cfg)?,
+        type_file::<LayoutPatch>(&cfg)?,
         type_file::<LayoutResult>(&cfg)?,
         type_file::<LineBox>(&cfg)?,
+        type_file::<LineFont>(&cfg)?,
         type_file::<OsKind>(&cfg)?,
         type_file::<PageGeometry>(&cfg)?,
         type_file::<PageLayout>(&cfg)?,
+        type_file::<ParagraphInput>(&cfg)?,
+        type_file::<RunInput>(&cfg)?,
         type_file::<ProtoDocument>(&cfg)?,
         type_file::<ProtoFont>(&cfg)?,
         type_file::<ProtoLayoutDocument>(&cfg)?,

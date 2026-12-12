@@ -66,10 +66,14 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
 /// То же с командами прототипов (feature `proto`).
 #[cfg(feature = "proto")]
 pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    builder.invoke_handler(tauri::generate_handler![
-        commands::app_info::app_info,
-        commands::proto_layout::proto_layout_open,
-    ])
+    builder
+        .manage(commands::proto_layout::SessionsState::default())
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info::app_info,
+            commands::proto_layout::proto_layout_close,
+            commands::proto_layout::proto_layout_open,
+            commands::proto_layout::proto_layout_update,
+        ])
 }
 
 /// Разрешения для команд прототипов (feature `proto`): добавляются при запуске, а не файлом

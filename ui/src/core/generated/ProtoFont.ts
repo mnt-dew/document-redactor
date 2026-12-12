@@ -3,4 +3,8 @@
 /**
  * Шрифт после подстановки: поставляемая гарнитура, кегль и начертание выбранного файла.
  */
-export type ProtoFont = { layoutFamily: string, sizeHalfPt: number, bold: boolean, italic: boolean, };
+export type ProtoFont = {
+/**
+ * Имя шрифта из документа (до подстановки).
+ */
+fontFamily: string, layoutFamily: string, sizeHalfPt: number, bold: boolean, italic: boolean, };

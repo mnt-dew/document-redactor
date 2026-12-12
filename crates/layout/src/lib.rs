@@ -13,16 +13,18 @@
 pub mod corpus;
 mod engine;
 pub mod fonts;
+mod session;
 mod shaping;
 pub mod types;
 pub mod units;
 
 pub use engine::{StrutStyle, layout, paragraph_strut};
 pub use fonts::{FaceId, FaceMetrics, FontSet, ResolvedFont, Substitution, font_set};
+pub use session::LayoutSession;
 pub use shaping::{Measured, measure};
 pub use types::{
-    Align, LayoutCompat, LayoutRequest, LayoutResult, LineBox, PageGeometry, PageLayout,
-    ParagraphInput, RunInput, Timings,
+    Align, LayoutCompat, LayoutDelta, LayoutPatch, LayoutRequest, LayoutResult, LineBox, LineFont,
+    PageGeometry, PageLayout, ParagraphInput, RunInput, Timings,
 };
 pub use units::Emu;
 
