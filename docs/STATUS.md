@@ -26,10 +26,12 @@
 - S0-05 — контракт ядро ↔ интерфейс: типы TS генерируются из Rust (ts-rs) в `ui/src/core/generated/`, сверка в `cargo test` (`export_bindings`), список команд `names.rs` → `commands.json` ↔ `api.ts` (Vitest), регистрация и capabilities проверяются тестами.
 - S0-06 — цепочка поставок: `deny.toml` (лицензии, только crates.io, Tauri только в оболочке и WebView-библиотеки — только внутри Tauri, сеть запрещена везде до этапа 9), `cargo audit`, `pnpm audit --prod` — чисто. Отчёт `docs/research/supply-chain.md`.
 
-- S0-07 — проверки: `scripts/check.ps1` / `scripts/check.sh` (12 шагов, в конце список упавших), `tools/check-arch` — связи crates по таблице плана п. 2.1 (с `tools/*`), `forbid(unsafe_code)` в корневых файлах, запрет `std::net` и пр. вне `rdk-ai`. **Готово на Windows, ждёт Linux-прогона `check.sh`.**
+- S0-07 — проверки: `scripts/check.ps1` / `scripts/check.sh` (14 шагов, в конце список упавших), `tools/check-arch` — связи crates по таблице плана п. 2.1 (с `tools/*`), `forbid(unsafe_code)` в корневых файлах, запрет `std::net` и пр. вне `rdk-ai`. **Готово на Windows, ждёт Linux-прогона `check.sh`.**
+
+- S0-22 — постраничный вид и геометрическая самопроверка (`ui/src/proto/`, команда `proto_layout_open`; коммит 3959001). Прототипы этапа 0 — только под feature `proto` (её включает `pnpm tauri dev`), в релиз не попадают. **Ждёт ручного прогона самопроверки в окне** (K1, K6) и сверки высоты строки с Word — порядок в `docs/research/layout-p1.md`.
 
 **Следующие (по порядку):**
-1. S0-22, S0-23, S0-24 — прототипы: постраничный вид, редактор на ProseMirror, PDF.
+1. S0-23, S0-24 — прототипы: редактор на ProseMirror, PDF.
 2. S0-32 — прототип блокировок/атомарности хранилища (локально).
 3. S0-12, S0-13, S0-08, S0-09, S0-11 (Windows-часть).
 
