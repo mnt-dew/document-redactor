@@ -13,6 +13,7 @@
 pub mod corpus;
 mod engine;
 pub mod fonts;
+mod glyphs;
 mod session;
 mod shaping;
 pub mod types;
@@ -20,6 +21,7 @@ pub mod units;
 
 pub use engine::{StrutStyle, layout, paragraph_strut};
 pub use fonts::{FaceId, FaceMetrics, FontSet, ResolvedFont, Substitution, font_set};
+pub use glyphs::{GlyphStyle, ParagraphGlyphs, ShapedGlyph, paragraph_glyphs};
 pub use session::LayoutSession;
 pub use shaping::{Measured, measure};
 pub use types::{

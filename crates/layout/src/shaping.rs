@@ -68,41 +68,7 @@ impl<'f> Shaper<'f> {
         if text.is_empty() {
             return Ok(());
         }
-        let loaded = self
-            .fonts
-            .face(face_id)
-            .ok_or_else(|| LayoutError::Font("нет начертания".to_owned()))?;
-        let mut buf = self.buffer.take().unwrap_or_default();
-        buf.push_str(text);
-        buf.set_direction(Direction::LeftToRight);
-        buf.guess_segment_properties();
-        let script = buf.script();
-
-        let plan_index = match self
-            .plans
-            .iter()
-            .position(|(f, s, _)| *f == face_id && *s == script)
-        {
-            Some(i) => i,
-            None => {
-                let plan = ShapePlan::new(
-                    &loaded.face,
-                    Direction::LeftToRight,
-                    Some(script),
-                    None,
-                    &self.features,
-                );
-                self.plans.push((face_id, script, plan));
-                self.plans.len() - 1
-            }
-        };
-        let plan = &self
-            .plans
-            .get(plan_index)
-            .ok_or_else(|| LayoutError::Internal("нет плана shaping".to_owned()))?
-            .2;
-        let glyphs = rustybuzz::shape_with_plan(&loaded.face, plan, buf);
-
+        let glyphs = self.glyph_buffer(face_id, text)?;
         let infos = glyphs.glyph_infos();
         let positions = glyphs.glyph_positions();
         let mut current: Option<(u32, i32)> = None;
@@ -139,6 +105,70 @@ impl<'f> Shaper<'f> {
         }
         self.buffer = Some(glyphs.clear());
         Ok(())
+    }
+
+    /// Те же глифы, что видит [`Shaper::shape`], но по одному: `(кластер — байт в `text`,
+    /// номер глифа, advance width в единицах шрифта)`. Для вывода результата раскладки
+    /// (PDF, S0-24).
+    pub(crate) fn shape_glyphs(
+        &mut self,
+        face_id: FaceId,
+        text: &str,
+        out: &mut Vec<(u32, u16, i32)>,
+    ) -> Result<(), LayoutError> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let glyphs = self.glyph_buffer(face_id, text)?;
+        for (info, pos) in glyphs.glyph_infos().iter().zip(glyphs.glyph_positions()) {
+            let gid = u16::try_from(info.glyph_id)
+                .map_err(|_| LayoutError::Font("номер глифа вне диапазона".to_owned()))?;
+            out.push((info.cluster, gid, pos.x_advance));
+        }
+        self.buffer = Some(glyphs.clear());
+        Ok(())
+    }
+
+    /// Shaping отрезка текста одним начертанием (план — из кэша).
+    fn glyph_buffer(
+        &mut self,
+        face_id: FaceId,
+        text: &str,
+    ) -> Result<rustybuzz::GlyphBuffer, LayoutError> {
+        let loaded = self
+            .fonts
+            .face(face_id)
+            .ok_or_else(|| LayoutError::Font("нет начертания".to_owned()))?;
+        let mut buf = self.buffer.take().unwrap_or_default();
+        buf.push_str(text);
+        buf.set_direction(Direction::LeftToRight);
+        buf.guess_segment_properties();
+        let script = buf.script();
+
+        let plan_index = match self
+            .plans
+            .iter()
+            .position(|(f, s, _)| *f == face_id && *s == script)
+        {
+            Some(i) => i,
+            None => {
+                let plan = ShapePlan::new(
+                    &loaded.face,
+                    Direction::LeftToRight,
+                    Some(script),
+                    None,
+                    &self.features,
+                );
+                self.plans.push((face_id, script, plan));
+                self.plans.len() - 1
+            }
+        };
+        let plan = &self
+            .plans
+            .get(plan_index)
+            .ok_or_else(|| LayoutError::Internal("нет плана shaping".to_owned()))?
+            .2;
+        Ok(rustybuzz::shape_with_plan(&loaded.face, plan, buf))
     }
 }
 

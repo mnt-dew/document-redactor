@@ -15,10 +15,11 @@ path = "src/lib.rs"
 # Derive `ts_rs::TS` для типов контракта вне тестов (ADR-0003 п. 1). В тестах derive
 # включён всегда (через dev-dependencies), чтобы `cargo test` сверял сгенерированные типы.
 ts = ["dep:ts-rs", "rdk-layout/ts"]
-# Прототипы этапа 0 (S0-22): команда `proto_layout_open` и синтетический корпус раскладки.
+# Прототипы этапа 0 (S0-22–S0-24): команды `proto_layout_*`, `proto_export_pdf` и синтетический
+# корпус раскладки.
 # Включается только в `pnpm tauri dev` (ui/scripts/tauri.js); в релиз не попадает —
 # релизная сборка с этой feature падает с compile_error (src/lib.rs).
-proto = ["rdk-layout/corpus"]
+proto = ["rdk-layout/corpus", "dep:rdk-io-pdf"]
 
 [[bin]]
 name = "redakcia"
@@ -36,6 +37,9 @@ rdk-model = { path = "../crates/model" }
 # Раскладка: `fontSetHash` для строки состояния, типы ответа прототипа P-1. Синтетический
 # корпус — только с feature `proto`.
 rdk-layout = { path = "../crates/layout" }
+# Экспорт раскладки в PDF (S0-24) — только для команды прототипа `proto_export_pdf`
+# (feature `proto`).
+rdk-io-pdf = { path = "../crates/io_pdf", optional = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

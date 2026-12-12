@@ -15,6 +15,7 @@
 pub mod app_info;
 pub mod names;
 pub mod proto_layout;
+pub mod proto_pdf;
 
 pub use names::{APP_COMMANDS, COMMANDS, PROTO_COMMANDS};
 

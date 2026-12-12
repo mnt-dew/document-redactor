@@ -18,6 +18,7 @@ use crate::commands::app_info::{AppInfo, OsKind, WebviewEngine, WebviewInfo};
 use crate::commands::proto_layout::{
     ProtoDocument, ProtoFont, ProtoLayoutDocument, ProtoParagraph, ProtoRun,
 };
+use crate::commands::proto_pdf::ProtoPdfExport;
 use crate::commands::{APP_COMMANDS, PROTO_COMMANDS};
 use crate::error::{CoreError, ErrorCode};
 use rdk_layout::{
@@ -73,6 +74,7 @@ pub fn render() -> Result<Vec<GeneratedFile>, ContractError> {
         type_file::<ProtoFont>(&cfg)?,
         type_file::<ProtoLayoutDocument>(&cfg)?,
         type_file::<ProtoParagraph>(&cfg)?,
+        type_file::<ProtoPdfExport>(&cfg)?,
         type_file::<ProtoRun>(&cfg)?,
         type_file::<Timings>(&cfg)?,
         type_file::<WebviewEngine>(&cfg)?,

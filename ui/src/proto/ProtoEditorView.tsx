@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TextSelection } from "prosemirror-state";
 import { DecorationSet, EditorView } from "prosemirror-view";
-import { protoLayoutClose, protoLayoutOpen, protoLayoutUpdate } from "../core/api";
+import { protoExportPdf, protoLayoutClose, protoLayoutOpen, protoLayoutUpdate } from "../core/api";
 import {
   isCoreError,
   type LayoutDelta,
@@ -14,6 +14,7 @@ import {
   type PageLayout,
   type ProtoDocument,
   type ProtoLayoutDocument,
+  type ProtoPdfExport,
 } from "../core/types";
 import { buildDecorations, DecorationUpdater } from "./editor/decorations";
 import { docFromLayout, paragraphsOf } from "./editor/docModel";
@@ -51,12 +52,15 @@ export interface EditorApi {
   open: (document: ProtoDocument) => Promise<ProtoLayoutDocument>;
   update: (patch: LayoutPatch) => Promise<LayoutDelta>;
   close: (sessionId: string) => Promise<void>;
+  /** Экспорт сеанса в PDF (S0-24). */
+  exportPdf: (sessionId: string) => Promise<ProtoPdfExport>;
 }
 
 const DEFAULT_API: EditorApi = {
   open: protoLayoutOpen,
   update: protoLayoutUpdate,
   close: protoLayoutClose,
+  exportPdf: protoExportPdf,
 };
 
 const DOCUMENT_TITLES: Record<ProtoDocument, string> = {
@@ -414,6 +418,21 @@ export function ProtoEditorView({ initial, api = DEFAULT_API }: ProtoEditorViewP
     );
   }, [doc, docKind]);
 
+  /** Экспорт текущего состояния сеанса (с правками) в PDF (S0-24): путь к файлу — в строке
+   * сообщения. */
+  const exportPdf = useCallback(async () => {
+    if (!doc) return;
+    setBusy(true);
+    try {
+      const r = await api.exportPdf(doc.sessionId);
+      setMessage(`PDF сохранён (страниц: ${String(r.pageCount)}): ${r.path}`);
+    } catch (e: unknown) {
+      setMessage(`PDF не сохранён: ${isCoreError(e) ? e.message : "ядро недоступно"}`);
+    } finally {
+      setBusy(false);
+    }
+  }, [doc, api]);
+
   const reportJson = useMemo(() => (report ? JSON.stringify(report, null, 2) : ""), [report]);
 
   const copyReport = () => {
@@ -464,6 +483,9 @@ export function ProtoEditorView({ initial, api = DEFAULT_API }: ProtoEditorViewP
         </button>
         <button type="button" disabled={!doc} onClick={makeReport}>
           Отчёт K3
+        </button>
+        <button type="button" disabled={!doc || busy} onClick={() => void exportPdf()}>
+          Экспорт в PDF
         </button>
         {doc && <span className="proto-info">Страниц: {pageCount}</span>}
         <span className="proto-info" data-testid="latency-stats">

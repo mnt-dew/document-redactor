@@ -125,6 +125,7 @@ pub struct FaceMetrics {
 /// Загруженное начертание.
 pub(crate) struct LoadedFace {
     pub(crate) file: &'static str,
+    pub(crate) data: &'static [u8],
     pub(crate) face: Face<'static>,
     pub(crate) metrics: FaceMetrics,
 }
@@ -173,6 +174,7 @@ impl FontSet {
             }
             faces.push(LoadedFace {
                 file: f.name,
+                data: f.data,
                 face,
                 metrics,
             });
@@ -304,6 +306,12 @@ impl FontSet {
     /// Имя файла начертания (для отчётов и тестов).
     pub fn file_name(&self, id: FaceId) -> Option<&'static str> {
         self.face(id).map(|f| f.file)
+    }
+
+    /// Содержимое файла шрифта (TrueType) — для встраивания подмножества в PDF (S0-24,
+    /// IO-8): PDF рисует текст тем же файлом, которым его измерила раскладка.
+    pub fn face_data(&self, id: FaceId) -> Option<&'static [u8]> {
+        self.face(id).map(|f| f.data)
     }
 
     /// Имя поставляемой гарнитуры, к которой относится начертание (например,

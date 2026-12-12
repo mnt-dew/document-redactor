@@ -40,10 +40,10 @@ const DEFAULT_FAMILY: &str = "Times New Roman";
 const DEFAULT_SIZE_HALF_PT: u16 = 28;
 
 /// Мягкий перенос.
-const SHY: char = '\u{00AD}';
+pub(crate) const SHY: char = '\u{00AD}';
 
 /// Символы принудительного разрыва строки внутри абзаца (ширина 0).
-fn is_forced_break(c: char) -> bool {
+pub(crate) fn is_forced_break(c: char) -> bool {
     matches!(
         c,
         '\n' | '\r' | '\u{000B}' | '\u{000C}' | '\u{0085}' | '\u{2028}' | '\u{2029}'

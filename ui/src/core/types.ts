@@ -25,6 +25,7 @@ export type { ProtoDocument } from "./generated/ProtoDocument";
 export type { ProtoFont } from "./generated/ProtoFont";
 export type { ProtoLayoutDocument } from "./generated/ProtoLayoutDocument";
 export type { ProtoParagraph } from "./generated/ProtoParagraph";
+export type { ProtoPdfExport } from "./generated/ProtoPdfExport";
 export type { ProtoRun } from "./generated/ProtoRun";
 export type { RunInput } from "./generated/RunInput";
 export type { Timings } from "./generated/Timings";

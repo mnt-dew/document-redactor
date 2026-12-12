@@ -1,13 +1,20 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../core/api", () => ({
   protoLayoutOpen: () => Promise.reject(new Error("в тестах передаётся api")),
   protoLayoutUpdate: () => Promise.reject(new Error("в тестах передаётся api")),
   protoLayoutClose: () => Promise.resolve(),
+  protoExportPdf: () => Promise.reject(new Error("в тестах передаётся api")),
 }));
 
-import type { LayoutDelta, LayoutPatch, ProtoDocument, ProtoLayoutDocument } from "../core/types";
+import type {
+  LayoutDelta,
+  LayoutPatch,
+  ProtoDocument,
+  ProtoLayoutDocument,
+  ProtoPdfExport,
+} from "../core/types";
 import { type EditorApi, ProtoEditorView } from "./ProtoEditorView";
 import { DEFAULT_PARAMS } from "./params";
 import { fixtureDocument } from "./test/fixture";
@@ -24,6 +31,9 @@ function api(): EditorApi & { closed: string[] } {
       closed.push(id);
       return Promise.resolve();
     },
+    exportPdf: vi.fn<(id: string) => Promise<ProtoPdfExport>>((id: string) =>
+      Promise.resolve({ path: `C:\\data\\proto-pdf\\${id}.pdf`, pageCount: 2, sizeBytes: 1000 }),
+    ),
   };
 }
 
@@ -73,5 +83,44 @@ describe("ProtoEditorView", () => {
     await waitFor(() => {
       expect(a.closed).toEqual(["layout-1"]);
     });
+  });
+});
+
+describe("ProtoEditorView: экспорт в PDF", () => {
+  it("кнопка вызывает экспорт сеанса и показывает путь к файлу", async () => {
+    const a = api();
+    const { unmount } = render(<ProtoEditorView initial={DEFAULT_PARAMS} api={a} />);
+    const button = await screen.findByRole("button", { name: "Экспорт в PDF" });
+    await waitFor(() => {
+      expect(button).not.toBeDisabled();
+    });
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toContain("layout-1.pdf");
+    });
+    expect(a.exportPdf).toHaveBeenCalledWith("layout-1");
+    expect(screen.getByRole("status").textContent).toContain("страниц: 2");
+    unmount();
+  });
+
+  it("ошибка ядра показывается без подробностей", async () => {
+    const a = api();
+    // Ошибка команды ядра — объект { code, message } (CoreError).
+    a.exportPdf = () =>
+      Promise.reject(
+        Object.assign(new Error("ядро"), { code: "io", message: "Не удалось записать файл PDF" }),
+      );
+    const { unmount } = render(<ProtoEditorView initial={DEFAULT_PARAMS} api={a} />);
+    const button = await screen.findByRole("button", { name: "Экспорт в PDF" });
+    await waitFor(() => {
+      expect(button).not.toBeDisabled();
+    });
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toBe(
+        "PDF не сохранён: Не удалось записать файл PDF",
+      );
+    });
+    unmount();
   });
 });

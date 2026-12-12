@@ -163,6 +163,22 @@ impl ProtoSessions {
         session.update(patch).map_err(layout_error)
     }
 
+    /// Выполняет `f` над сеансом `session_id` (только чтение; например, экспорт в PDF, S0-24).
+    pub fn with_session<T>(
+        &self,
+        session_id: &str,
+        f: impl FnOnce(&LayoutSession) -> T,
+    ) -> Result<T, CoreError> {
+        check_session_id(session_id)?;
+        let reg = self.lock()?;
+        let (_, session) = reg
+            .sessions
+            .iter()
+            .find(|(id, _)| id == session_id)
+            .ok_or_else(session_not_found)?;
+        Ok(f(session))
+    }
+
     /// Закрывает сеанс.
     pub fn close(&self, session_id: &str) -> Result<(), CoreError> {
         check_session_id(session_id)?;
@@ -187,7 +203,7 @@ impl ProtoSessions {
 }
 
 #[cfg(feature = "proto")]
-fn check_session_id(id: &str) -> Result<(), CoreError> {
+pub(crate) fn check_session_id(id: &str) -> Result<(), CoreError> {
     if id.is_empty() || id.len() > MAX_SESSION_ID_BYTES {
         return Err(CoreError::invalid_argument(
             "Неверный идентификатор сеанса раскладки",
@@ -262,7 +278,7 @@ pub async fn proto_layout_close(
 
 /// Задача раскладки завершилась паникой или отменена.
 #[cfg(feature = "proto")]
-fn join_error() -> CoreError {
+pub(crate) fn join_error() -> CoreError {
     CoreError::new(ErrorCode::Layout, "Внутренняя ошибка раскладки")
 }
 
@@ -348,7 +364,7 @@ fn resolve_font(
 /// Ошибка раскладки → ошибка команды. Сообщения `LayoutError` не содержат текста
 /// документа (NFR-5), но в интерфейс передаём только общие формулировки.
 #[cfg(feature = "proto")]
-fn layout_error(e: LayoutError) -> CoreError {
+pub(crate) fn layout_error(e: LayoutError) -> CoreError {
     match e {
         LayoutError::InvalidArgument(_) => {
             CoreError::invalid_argument("Неверные параметры раскладки")

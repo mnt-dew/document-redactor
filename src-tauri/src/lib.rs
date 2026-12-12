@@ -70,6 +70,7 @@ pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri
         .manage(commands::proto_layout::SessionsState::default())
         .invoke_handler(tauri::generate_handler![
             commands::app_info::app_info,
+            commands::proto_pdf::proto_export_pdf,
             commands::proto_layout::proto_layout_close,
             commands::proto_layout::proto_layout_open,
             commands::proto_layout::proto_layout_update,

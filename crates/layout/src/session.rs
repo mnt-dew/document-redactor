@@ -130,6 +130,18 @@ impl LayoutSession {
         &self.pages
     }
 
+    /// Геометрия страницы документа.
+    pub fn geometry(&self) -> PageGeometry {
+        self.geometry
+    }
+
+    /// Абзацы документа в текущем порядке (для вывода раскладки в PDF, S0-24).
+    pub fn paragraphs(&self) -> impl Iterator<Item = &ParagraphInput> {
+        self.order
+            .iter()
+            .filter_map(|id| self.entries.get(id).map(|e| &e.input))
+    }
+
     /// Число абзацев.
     pub fn paragraph_count(&self) -> usize {
         self.order.len()

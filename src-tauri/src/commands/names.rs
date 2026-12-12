@@ -14,6 +14,7 @@ pub const APP_COMMANDS: &[&str] = &["app_info"];
 /// в `pnpm tauri build` их нет. Порядок — алфавитный.
 #[allow(dead_code)] // в build.rs используется только COMMANDS
 pub const PROTO_COMMANDS: &[&str] = &[
+    "proto_export_pdf",
     "proto_layout_close",
     "proto_layout_open",
     "proto_layout_update",
@@ -26,6 +27,7 @@ pub const COMMANDS: &[&str] = APP_COMMANDS;
 #[cfg(feature = "proto")]
 pub const COMMANDS: &[&str] = &[
     "app_info",
+    "proto_export_pdf",
     "proto_layout_close",
     "proto_layout_open",
     "proto_layout_update",

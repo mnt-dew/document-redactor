@@ -9,6 +9,7 @@ import type {
   LayoutPatch,
   ProtoDocument,
   ProtoLayoutDocument,
+  ProtoPdfExport,
 } from "./types";
 
 /** Версии приложения и ядра, ОС и WebView (команда `app_info`). */
@@ -35,4 +36,12 @@ export function protoLayoutUpdate(patch: LayoutPatch): Promise<LayoutDelta> {
 /** Прототип P-1 (S0-23): закрытие сеанса раскладки (команда `proto_layout_close`). */
 export function protoLayoutClose(sessionId: string): Promise<void> {
   return invoke<undefined>("proto_layout_close", { sessionId });
+}
+
+/**
+ * Прототип P-1 (S0-24): экспорт открытого сеанса раскладки в PDF (команда
+ * `proto_export_pdf`). Файл пишет ядро в каталог данных приложения; ответ — путь к файлу.
+ */
+export function protoExportPdf(sessionId: string): Promise<ProtoPdfExport> {
+  return invoke<ProtoPdfExport>("proto_export_pdf", { sessionId });
 }

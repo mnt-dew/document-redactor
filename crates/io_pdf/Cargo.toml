@@ -7,6 +7,29 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Экспорт готовой раскладки (S0-24, IO-8): строки, координаты и глифы — из rdk-layout.
+rdk-layout = { path = "../layout" }
+# Запись PDF, чистый Rust без системных библиотек (MIT OR Apache-2.0; S0-24).
+pdf-writer = { version = "=0.15.0", default-features = false }
+# Подмножество шрифта TrueType для встраивания (MIT OR Apache-2.0; S0-24). Без фичи
+# `variable-fonts`: поставляемые шрифты не вариативные, а она тянет skrifa/write-fonts/kurbo.
+subsetter = { version = "=0.2.6", default-features = false }
+# Таблицы шрифта для описания в PDF (FontDescriptor, ширины, OS/2). Та же версия уже есть
+# в дереве через rustybuzz (раскладка); заменяется вместе с ним (deny.toml, RUSTSEC-2026-0192).
+ttf-parser = { version = "=0.25.1", default-features = false, features = ["std"] }
+thiserror = { workspace = true }
+
+[features]
+# Синтетический корпус раскладки — для примера `export_corpus` (ручная проверка PDF).
+corpus = ["rdk-layout/corpus"]
+
+[dev-dependencies]
+# Тест K7 строит PDF по корпусу раскладки.
+rdk-layout = { path = "../layout", features = ["corpus"] }
+
+[[example]]
+name = "export_corpus"
+required-features = ["corpus"]
 
 [lints]
 workspace = true
