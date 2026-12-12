@@ -1,0 +1,12 @@
+# Настройки pnpm (ADR-0004 п. 2), как в ui/: точные версии, строгие engines,
+# install-скрипты пакетов запрещены.
+saveExact: true
+engineStrict: true
+onlyBuiltDependencies: []
+shellEmulator: true
+# edgedriver и geckodriver (зависимости webdriverio) в install-скриптах скачивают драйверы
+# из сети. Запрещено: msedgedriver нужной версии ставит scripts/e2e.ps1 (с проверкой подписи),
+# а соединение идёт через tauri-driver.
+allowBuilds:
+  edgedriver: false
+  geckodriver: false

@@ -26,6 +26,9 @@ step "pnpm lint"             pnpm -C ui lint
 step "pnpm typecheck"        pnpm -C ui typecheck
 step "pnpm test"             pnpm -C ui test
 step "pnpm audit"            pnpm -C ui audit --prod
+# E2E (S0-11): сам прогон требует окна и драйверов; здесь только зависимости и типы.
+step "e2e: pnpm install"     pnpm -C tests/e2e install --frozen-lockfile
+step "e2e: typecheck"        pnpm -C tests/e2e typecheck
 
 echo
 if [ ${#failed[@]} -eq 0 ]; then

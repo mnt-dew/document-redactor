@@ -26,6 +26,9 @@ Invoke-Step 'pnpm lint'           { pnpm -C ui lint }
 Invoke-Step 'pnpm typecheck'      { pnpm -C ui typecheck }
 Invoke-Step 'pnpm test'           { pnpm -C ui test }
 Invoke-Step 'pnpm audit'          { pnpm -C ui audit --prod }
+# E2E (S0-11): сам прогон требует окна и драйверов — scripts\e2e.ps1; здесь только зависимости и типы.
+Invoke-Step 'e2e: pnpm install'   { pnpm -C tests/e2e install --frozen-lockfile }
+Invoke-Step 'e2e: typecheck'      { pnpm -C tests/e2e typecheck }
 
 Write-Host ''
 if ($failed.Count -eq 0) {
