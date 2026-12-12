@@ -68,21 +68,32 @@ pub fn export(
     session_id: &str,
     dir: &Path,
 ) -> Result<ProtoPdfExport, CoreError> {
-    let (result, pages) = sessions.with_session(session_id, |s| {
+    // Имя файла — до тяжёлой работы: неверный идентификатор отклоняется сразу.
+    let name = file_name(session_id)?;
+    // Под замком реестра — только копия данных сеанса; экспорт идёт без замка, чтобы не
+    // задерживать правки (`proto_layout_update`) других окон и сеансов.
+    let (geometry, paragraphs, pages) = sessions.with_session(session_id, |s| {
         (
-            rdk_io_pdf::export_pdf(&s.geometry(), s.paragraphs(), s.pages()),
-            s.pages().len(),
+            s.geometry(),
+            s.paragraphs().cloned().collect::<Vec<_>>(),
+            s.pages().to_vec(),
         )
     })?;
-    let bytes = result.map_err(pdf_error)?;
-    let name = file_name(session_id)?;
+    let bytes = rdk_io_pdf::export_pdf(&geometry, &paragraphs, &pages).map_err(pdf_error)?;
     let io_error = |_| CoreError::new(ErrorCode::Io, "Не удалось записать файл PDF");
     std::fs::create_dir_all(dir).map_err(io_error)?;
-    let path: PathBuf = dir.join(name);
-    std::fs::write(&path, &bytes).map_err(io_error)?;
+    let path: PathBuf = dir.join(&name);
+    // Запись во временный файл того же каталога и переименование: открытый в просмотрщике
+    // прежний файл не остаётся недописанным, при ошибке записи он не портится.
+    let tmp: PathBuf = dir.join(format!("{name}.tmp"));
+    let written = std::fs::write(&tmp, &bytes).and_then(|()| std::fs::rename(&tmp, &path));
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(io_error(e));
+    }
     Ok(ProtoPdfExport {
         path: path.to_string_lossy().into_owned(),
-        page_count: u32::try_from(pages).unwrap_or(u32::MAX),
+        page_count: u32::try_from(pages.len()).unwrap_or(u32::MAX),
         size_bytes: u32::try_from(bytes.len()).unwrap_or(u32::MAX),
     })
 }
@@ -135,6 +146,10 @@ mod tests {
         assert_eq!(out.size_bytes as usize, bytes.len());
         assert_eq!(out.page_count as usize, doc.layout.pages.len());
         assert!(out.path.ends_with(&format!("{}.pdf", doc.session_id)));
+        // Повторный экспорт заменяет файл; временных файлов не остаётся.
+        let again = export(&sessions, &doc.session_id, &dir).unwrap();
+        assert_eq!(again.path, out.path);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

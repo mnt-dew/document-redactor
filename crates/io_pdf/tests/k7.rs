@@ -19,7 +19,7 @@ mod common;
 use std::collections::BTreeMap;
 
 use common::pdf::{Document, Obj, TextSegment, TjItem, text_blocks, to_unicode, widths};
-use rdk_io_pdf::export_pdf;
+use rdk_io_pdf::{export_pdf, is_invisible};
 use rdk_layout::corpus::{SECTIONS_100_PAGES, synthetic_contract};
 use rdk_layout::{
     Align, LayoutRequest, LayoutResult, LineBox, PageGeometry, ParagraphInput, RunInput, layout,
@@ -29,17 +29,14 @@ const EMU_PER_PT: f64 = 12_700.0;
 /// Допуск K7, пт.
 const TOL: f64 = 0.01;
 
-fn invisible(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{00AD}' | '\u{2028}' | '\u{2029}')
-}
-
-/// Ожидаемый текст строки: видимая часть `[start, bodyEnd)` без невидимых символов и дефис
+/// Ожидаемый текст строки: видимая часть `[start, bodyEnd)` без символов, которые PDF не
+/// рисует (правило — `rdk_io_pdf::is_invisible`, описано в `src/export.rs`), и дефис
 /// мягкого переноса.
 fn expected_text(p: &ParagraphInput, line: &LineBox) -> String {
     let text: String = p.runs.iter().map(|r| r.text.as_str()).collect();
     let units: Vec<u16> = text.encode_utf16().collect();
     let body = String::from_utf16(&units[line.start as usize..line.body_end as usize]).unwrap();
-    let mut s: String = body.chars().filter(|c| !invisible(*c)).collect();
+    let mut s: String = body.chars().filter(|c| !is_invisible(*c)).collect();
     if line.hyphen {
         s.push('-');
     }
@@ -192,6 +189,9 @@ fn check_fonts_embedded(doc: &Document) {
                     "невстроенный или простой шрифт: {sub}"
                 );
                 type0 += usize::from(sub == "Type0");
+                if sub == "Type0" {
+                    check_glyphs(doc, obj, fonts);
+                }
             }
             Some("FontDescriptor") => {
                 assert!(!d.contains_key("FontFile") && !d.contains_key("FontFile3"));
@@ -373,4 +373,95 @@ fn session_export_equals_full_layout_export() {
     let full = layout(&edited).unwrap();
     let from_full = export_pdf(&edited.geometry, &edited.paragraphs, &full.pages).unwrap();
     assert!(from_session == from_full);
+}
+
+/// Контур глифа как список команд (для сравнения глифа подмножества с исходным).
+#[derive(Default)]
+struct Outline(Vec<String>);
+
+impl ttf_parser::OutlineBuilder for Outline {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.push(format!("M{x},{y}"));
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.push(format!("L{x},{y}"));
+    }
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.0.push(format!("Q{x1},{y1},{x},{y}"));
+    }
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.0.push(format!("C{x1},{y1},{x2},{y2},{x},{y}"));
+    }
+    fn close(&mut self) {
+        self.0.push("Z".to_owned());
+    }
+}
+
+fn outline(face: &ttf_parser::Face<'_>, gid: u16) -> (Vec<String>, Option<u16>) {
+    let mut o = Outline::default();
+    face.outline_glyph(ttf_parser::GlyphId(gid), &mut o);
+    (o.0, face.glyph_hor_advance(ttf_parser::GlyphId(gid)))
+}
+
+/// Рисуются нужные глифы: CID → CIDToGIDMap → глиф подмножества из FontFile2.
+/// - ширина `W[cid]` равна advance width этого глифа подмножества;
+/// - если ToUnicode даёт один символ, глиф подмножества совпадает (контур и ширина) с глифом
+///   этого символа по `cmap` исходного шрифта; символа нет в шрифте — глиф .notdef.
+fn check_glyphs(doc: &Document, type0: &Obj, fonts: &rdk_layout::FontSet) {
+    let cid_font = doc.resolve(&type0.get("DescendantFonts").unwrap().array()[0]);
+    let map: Vec<u16> = doc
+        .resolve(cid_font.get("CIDToGIDMap").unwrap())
+        .stream_data()
+        .chunks(2)
+        .map(|c| u16::from_be_bytes([c[0], c[1]]))
+        .collect();
+    assert_eq!(map.first(), Some(&0), "CID 0 — .notdef");
+    let desc = doc.resolve(cid_font.get("FontDescriptor").unwrap());
+    let subset =
+        ttf_parser::Face::parse(doc.resolve(desc.get("FontFile2").unwrap()).stream_data(), 0)
+            .unwrap();
+    let (_, ps) = desc
+        .get("FontName")
+        .unwrap()
+        .name()
+        .split_once('+')
+        .unwrap();
+    let original = ttf_parser::Face::parse(fonts_by_ps(fonts, ps), 0).unwrap();
+    let upm = f64::from(subset.units_per_em());
+    let w = widths(cid_font.get("W").unwrap().array());
+    let tu = to_unicode(doc.resolve(type0.get("ToUnicode").unwrap()).stream_data());
+    assert_eq!(w.len() + 1, map.len(), "{ps}: ширины W — для каждого CID");
+    let mut compared = 0;
+    for (&cid, &width) in &w {
+        let gid = map[usize::from(cid)];
+        let (sub_outline, sub_adv) = outline(&subset, gid);
+        let adv = f64::from(sub_adv.expect("у глифа подмножества есть ширина"));
+        assert!(
+            (width - adv * 1000.0 / upm).abs() < 1e-3,
+            "{ps}: CID {cid}: W {width} не равна ширине глифа подмножества"
+        );
+        let Some(text) = tu.get(&cid) else { continue };
+        let mut chars = text.chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else {
+            continue;
+        };
+        match original.glyph_index(c) {
+            None => assert_eq!(
+                gid, 0,
+                "{ps}: символа U+{:04X} нет в шрифте — нужен .notdef",
+                c as u32
+            ),
+            Some(orig) => {
+                assert_eq!(
+                    sub_outline,
+                    outline(&original, orig.0).0,
+                    "{ps}: CID {cid} рисует не тот глиф, что символ U+{:04X}",
+                    c as u32
+                );
+                assert_eq!(sub_adv, original.glyph_hor_advance(orig));
+            }
+        }
+        compared += 1;
+    }
+    assert!(compared > 0, "{ps}: глифы не сверены");
 }

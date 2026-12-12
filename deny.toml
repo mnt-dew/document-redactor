@@ -25,7 +25,9 @@ ignore = [
   # уязвимость в этих crates получит другой ID и проверку уронит. Замена на harfrust + skrifa
   # (проект HarfBuzz) — до начала этапа 2, когда раскладка становится рабочим модулем.
   { id = "RUSTSEC-2026-0206", reason = "rustybuzz заброшен; пересмотр: начало этапа 2 (замена на harfrust)" },
-  { id = "RUSTSEC-2026-0192", reason = "ttf-parser заброшен; пересмотр: начало этапа 2 (замена на skrifa)" },
+  # ttf-parser напрямую подключает и rdk-io-pdf (S0-24: таблицы шрифта для описания в PDF, та
+  # же версия, что у rustybuzz) — заменяется на skrifa вместе с раскладкой.
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser заброшен (rustybuzz, rdk-io-pdf S0-24); пересмотр: начало этапа 2 (замена на skrifa)" },
 ]
 
 [licenses]

@@ -15,7 +15,7 @@ mod export;
 mod fonts;
 mod sfnt;
 
-pub use export::export_pdf;
+pub use export::{export_pdf, is_invisible};
 
 /// Имя модуля ядра (каталог в `crates/`).
 pub const MODULE_NAME: &str = "io_pdf";

@@ -10,12 +10,13 @@
 //! - добавка `extraWordSpacingEmu` (выравнивание по ширине) — после каждого пробела U+0020
 //!   строки (сдвигом в операторе TJ: в шрифтах Type0 оператор Tw не действует);
 //! - при `hyphen` в конце строки рисуется дефис «-» стилем мягкого переноса;
-//! - мягкий перенос, принудительные разрывы и управляющие символы не рисуются, их ширина при
-//!   переносе строк учитывается сдвигом.
+//! - не рисуются символы по правилу [`is_invisible`] (мягкий перенос, разрывы, управляющие);
+//!   их ширина при переносе строк учитывается сдвигом.
 //!
 //! Файл детерминирован: нет дат, идентификатора файла и случайных значений; порядок объектов
 //! и шрифтов — по порядку страниц и строк.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
 use pdf_writer::{Content, Name, Pdf, Rect, Ref, Str, TextStr};
@@ -36,8 +37,13 @@ fn pt(emu: f64) -> f32 {
     (emu / EMU_PER_PT) as f32
 }
 
-/// Символ не рисуется: мягкий перенос, разрывы строк и прочие управляющие символы.
-fn invisible(c: char) -> bool {
+/// Символ не рисуется в PDF — единственное место этого правила (тест K7 ссылается сюда).
+///
+/// Не рисуются: мягкий перенос U+00AD (дефис появляется только при разрыве строки на нём,
+/// `LineBox::hyphen`), разрывы строки U+2028/U+2029 и все управляющие символы Unicode
+/// (`\n`, `\r`, табуляция и т.п.). Их ширина по раскладке сохраняется сдвигом в TJ, а в текст
+/// для ToUnicode они не попадают (из текста кластера тоже удаляются).
+pub fn is_invisible(c: char) -> bool {
     c.is_control() || matches!(c, '\u{00AD}' | '\u{2028}' | '\u{2029}')
 }
 
@@ -84,12 +90,12 @@ impl Segment {
 }
 
 /// Глиф строки для вывода.
-struct DrawGlyph {
+struct DrawGlyph<'a> {
     style: u16,
     gid: u16,
     /// Текст для ToUnicode (пустой у второго и следующих глифов кластера); `None` — глиф не
     /// рисуется, только сдвиг на `advance`.
-    text: Option<String>,
+    text: Option<Cow<'a, str>>,
     /// Advance width по раскладке, единицы шрифта.
     advance: i32,
     /// Пробел U+0020: после него добавка выравнивания по ширине.
@@ -97,28 +103,29 @@ struct DrawGlyph {
 }
 
 /// Глифы строки `[start, bodyEnd)` и дефис мягкого переноса.
-fn line_glyphs(
+fn line_glyphs<'p>(
     fonts: &FontSet,
     registry: &mut FontRegistry,
-    pg: &ParagraphGlyphs,
+    pg: &'p ParagraphGlyphs,
     line: &LineBox,
-) -> Result<Vec<DrawGlyph>, PdfError> {
+) -> Result<Vec<DrawGlyph<'p>>, PdfError> {
     let mut out = Vec::new();
     for g in &pg.glyphs {
         if g.cluster_utf16 < line.start || g.cluster_utf16 >= line.body_end {
             continue;
         }
-        let text = if invisible(g.ch) {
+        let text = if is_invisible(g.ch) {
             None
         } else if g.first_in_cluster {
-            Some(
-                pg.cluster_text(g)
-                    .chars()
-                    .filter(|c| !invisible(*c))
-                    .collect(),
-            )
+            // Копия текста — только если в кластере есть невидимые символы.
+            let t = pg.cluster_text(g);
+            Some(if t.chars().any(is_invisible) {
+                Cow::Owned(t.chars().filter(|c| !is_invisible(*c)).collect())
+            } else {
+                Cow::Borrowed(t)
+            })
         } else {
-            Some(String::new())
+            Some(Cow::Borrowed(""))
         };
         out.push(DrawGlyph {
             style: g.style,
@@ -146,7 +153,7 @@ fn line_glyphs(
             out.push(DrawGlyph {
                 style,
                 gid,
-                text: Some("-".to_owned()),
+                text: Some(Cow::Borrowed("-")),
                 advance: f.hmtx_advance(gid),
                 space: false,
             });

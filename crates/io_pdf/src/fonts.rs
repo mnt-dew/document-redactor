@@ -27,7 +27,8 @@ pub(crate) struct UsedFace {
     family: String,
     /// CID − 1 → (номер глифа в исходном шрифте, текст для ToUnicode).
     cids: Vec<(u16, String)>,
-    cid_of: HashMap<(u16, String), u16>,
+    /// Номер глифа → текст → CID (поиск по `&str` без выделения памяти).
+    cid_of: HashMap<u16, HashMap<String, u16>>,
 }
 
 impl UsedFace {
@@ -45,7 +46,7 @@ impl UsedFace {
 
     /// CID пары «глиф + текст»: существующий или новый.
     pub(crate) fn cid(&mut self, gid: u16, text: &str) -> Result<u16, PdfError> {
-        if let Some(&cid) = self.cid_of.get(&(gid, text.to_owned())) {
+        if let Some(&cid) = self.cid_of.get(&gid).and_then(|m| m.get(text)) {
             return Ok(cid);
         }
         // CID 0 — .notdef; наибольший CID — 0xFFFE.
@@ -54,7 +55,10 @@ impl UsedFace {
             .filter(|c| *c < u16::MAX)
             .ok_or_else(|| PdfError::Font("слишком много разных символов".to_owned()))?;
         self.cids.push((gid, text.to_owned()));
-        self.cid_of.insert((gid, text.to_owned()), cid);
+        self.cid_of
+            .entry(gid)
+            .or_default()
+            .insert(text.to_owned(), cid);
         Ok(cid)
     }
 }
