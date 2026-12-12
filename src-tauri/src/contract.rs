@@ -14,9 +14,11 @@
 
 use ts_rs::{Config, ExportError, TS};
 
-use crate::commands::COMMANDS;
 use crate::commands::app_info::{AppInfo, OsKind, WebviewEngine, WebviewInfo};
+use crate::commands::proto_layout::{ProtoDocument, ProtoLayoutDocument, ProtoParagraph, ProtoRun};
+use crate::commands::{APP_COMMANDS, PROTO_COMMANDS};
 use crate::error::{CoreError, ErrorCode};
+use rdk_layout::{LayoutResult, LineBox, PageGeometry, PageLayout, Timings};
 
 /// Имя файла со списком команд в каталоге сгенерированных файлов.
 pub const COMMANDS_FILE: &str = "commands.json";
@@ -51,7 +53,16 @@ pub fn render() -> Result<Vec<GeneratedFile>, ContractError> {
         type_file::<AppInfo>(&cfg)?,
         type_file::<CoreError>(&cfg)?,
         type_file::<ErrorCode>(&cfg)?,
+        type_file::<LayoutResult>(&cfg)?,
+        type_file::<LineBox>(&cfg)?,
         type_file::<OsKind>(&cfg)?,
+        type_file::<PageGeometry>(&cfg)?,
+        type_file::<PageLayout>(&cfg)?,
+        type_file::<ProtoDocument>(&cfg)?,
+        type_file::<ProtoLayoutDocument>(&cfg)?,
+        type_file::<ProtoParagraph>(&cfg)?,
+        type_file::<ProtoRun>(&cfg)?,
+        type_file::<Timings>(&cfg)?,
         type_file::<WebviewEngine>(&cfg)?,
         type_file::<WebviewInfo>(&cfg)?,
         GeneratedFile {
@@ -77,10 +88,18 @@ fn type_file<T: TS + 'static>(cfg: &Config) -> Result<GeneratedFile, ContractErr
     Ok(GeneratedFile { name, contents })
 }
 
+/// Все команды контракта: рабочие и прототипов. Контракт TS один для любой сборки
+/// (не зависит от feature `proto`): обёртка прототипа в `api.ts` есть всегда, а интерфейс
+/// показывает прототип только в режиме разработки.
+fn contract_commands() -> Vec<&'static str> {
+    let mut all: Vec<&str> = APP_COMMANDS.iter().chain(PROTO_COMMANDS).copied().collect();
+    all.sort_unstable();
+    all
+}
+
 /// `commands.json`: массив имён команд, по одному на строку.
 fn commands_json() -> String {
-    let mut sorted: Vec<&str> = COMMANDS.to_vec();
-    sorted.sort_unstable();
+    let sorted = contract_commands();
     let items: Vec<String> = sorted.iter().map(|c| format!("  \"{c}\"")).collect();
     format!("[\n{}\n]\n", items.join(",\n"))
 }
@@ -180,7 +199,7 @@ mod tests {
     /// экранирования), по алфавиту и без повторов.
     #[test]
     fn command_names_are_valid() {
-        for c in COMMANDS {
+        for c in contract_commands() {
             assert!(
                 !c.is_empty()
                     && c.bytes()
@@ -188,16 +207,36 @@ mod tests {
                 "недопустимое имя команды: {c:?}"
             );
         }
+        for list in [APP_COMMANDS, PROTO_COMMANDS, crate::commands::COMMANDS] {
+            assert!(
+                list.windows(2).all(|w| w[0] < w[1]),
+                "{list:?}: нужен алфавитный порядок без повторов"
+            );
+        }
         assert!(
-            COMMANDS.windows(2).all(|w| w[0] < w[1]),
-            "COMMANDS: нужен алфавитный порядок без повторов"
+            contract_commands().windows(2).all(|w| w[0] < w[1]),
+            "APP_COMMANDS и PROTO_COMMANDS пересекаются"
         );
     }
 
     #[test]
     fn commands_json_lists_all_commands() {
         let json: Vec<String> = serde_json::from_str(&commands_json()).unwrap();
-        let expected: Vec<String> = COMMANDS.iter().map(|s| (*s).to_owned()).collect();
+        let expected: Vec<String> = contract_commands()
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
         assert_eq!(json, expected);
+    }
+
+    /// Зарегистрированные команды сборки: рабочие, а с feature `proto` — и прототипы.
+    #[test]
+    fn build_commands_match_feature() {
+        let expected: Vec<&str> = if cfg!(feature = "proto") {
+            contract_commands()
+        } else {
+            APP_COMMANDS.to_vec()
+        };
+        assert_eq!(crate::commands::COMMANDS, expected.as_slice());
     }
 }

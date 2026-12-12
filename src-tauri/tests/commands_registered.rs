@@ -57,6 +57,19 @@ fn all_commands_are_registered() {
     }
 }
 
+/// Сборка без feature `proto` (релиз) не содержит команд прототипов.
+#[test]
+fn proto_commands_absent_without_feature() {
+    let (_app, webview) = webview();
+    for cmd in redakcia_app::commands::PROTO_COMMANDS {
+        assert_eq!(
+            is_not_found(&webview, cmd),
+            !cfg!(feature = "proto"),
+            "команда прототипа {cmd}"
+        );
+    }
+}
+
 /// Контроль самого способа проверки: неизвестная команда действительно «не найдена».
 #[test]
 fn unknown_command_is_not_found() {

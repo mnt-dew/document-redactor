@@ -18,10 +18,15 @@ sha2 = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+# Типы TypeScript для контракта «ядро ↔ интерфейс» (ADR-0003 п. 1): только под feature `ts`.
+ts-rs = { workspace = true, optional = true }
 
 [features]
 # Синтетический корпус для снимков и замеров (ADR-0001); в поставку не входит.
 corpus = []
+# Derive `ts_rs::TS` для выходных типов раскладки (ADR-0003 п. 1). Включает оболочка
+# (`src-tauri`) в тестах и под своей feature `ts`; в релизную сборку не попадает.
+ts = ["dep:ts-rs"]
 
 [dev-dependencies]
 # Интеграционным тестам нужен корпус: включаем фичу для самого crate только в тестах.

@@ -15,7 +15,9 @@ function Invoke-Step([string]$Name, [scriptblock]$Cmd) {
 Invoke-Step 'rustfmt'             { cargo fmt --all --check }
 Invoke-Step 'clippy'              { cargo clippy --workspace --all-targets --locked -- -D warnings }
 Invoke-Step 'clippy (feature ts)' { cargo clippy -p redakcia-app --all-targets --features ts --locked -- -D warnings }
+Invoke-Step 'clippy (feature proto)' { cargo clippy -p redakcia-app --all-targets --features proto --locked -- -D warnings }
 Invoke-Step 'cargo test'          { cargo test --workspace --locked }
+Invoke-Step 'cargo test (feature proto)' { cargo test -p redakcia-app --features proto --locked }
 Invoke-Step 'архитектура'         { cargo run -q --locked -p rdk-tool-check-arch --bin check-arch }
 Invoke-Step 'cargo deny'          { cargo deny --locked check }
 Invoke-Step 'cargo audit'         { cargo audit }

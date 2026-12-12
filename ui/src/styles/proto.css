@@ -1,0 +1,101 @@
+/* Прототип постраничного вида (S0-22; ADR-0001, вариант C). Позиции строк и оформление
+   текста задаются из раскладки ядра через CSSOM (ProtoPages.tsx); здесь — только то, что
+   одинаково для всех строк. */
+.document-area-bar {
+  margin-bottom: 12px;
+}
+
+.proto-toolbar {
+  position: sticky;
+  top: -24px;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  margin-bottom: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.proto-info {
+  color: var(--color-text-muted);
+}
+
+.proto-report {
+  margin-bottom: 12px;
+  padding: 8px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.proto-report-json {
+  display: block;
+  width: 100%;
+  height: 240px;
+  margin-top: 8px;
+  font-family: "Consolas", "Liberation Mono", monospace;
+  font-size: 12px;
+}
+
+.proto-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.proto-page-frame {
+  flex: none;
+  box-shadow: 0 1px 6px var(--color-page-shadow);
+}
+
+.proto-page {
+  position: relative;
+  overflow: hidden;
+  transform-origin: 0 0;
+  background: var(--color-page);
+  color: var(--color-page-text);
+}
+
+/* Строка: позиция, высота и word-spacing — из LineBox. Кегль строки 0: высоту строки
+   задаёт line-height, а базовая линия получается по модели CSS (половина интерлиньяжа
+   сверху) — так же считает ядро (engine.rs, line_metrics). */
+.proto-line {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  font-size: 0;
+  white-space: pre;
+  text-align: left;
+  text-indent: 0;
+  letter-spacing: 0;
+  text-transform: none;
+  hyphens: manual;
+  /* Ядро формирует глифы без кернинга и лигатур (ADR-0001 п. 2, shaping.rs). */
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-feature-settings:
+    "kern" 0,
+    "liga" 0,
+    "clig" 0,
+    "calt" 0,
+    "dlig" 0,
+    "hlig" 0;
+  font-synthesis: none;
+  font-optical-sizing: none;
+  text-rendering: geometricPrecision;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+
+/* Нулевой маркер на базовой линии: низ пустого inline-block совпадает с базовой линией. */
+.proto-line-baseline {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  vertical-align: baseline;
+}

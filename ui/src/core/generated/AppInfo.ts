@@ -11,8 +11,7 @@ export type AppInfo = { appVersion: string, coreVersion: string, os: OsKind,
  */
 osRelease: string, webview: WebviewInfo,
 /**
- * Хэш набора поставляемых шрифтов (ADR-0002 п. 5). Модуль `layout` вычисляет его
- * с S0-20, но оболочка подключит `layout` только в S0-22 (команда
- * `protoLayoutOpen`); до этого — пустая строка.
+ * Хэш набора поставляемых шрифтов (ADR-0002 п. 5); пустая строка, если набор шрифтов
+ * не загрузился (ошибку покажет команда раскладки).
  */
 fontSetHash: string, };

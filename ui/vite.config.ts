@@ -11,6 +11,12 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
     host: "127.0.0.1",
+    // Поставляемые шрифты лежат вне ui/ (assets/fonts — единый источник, ADR-0002):
+    // dev-серверу разрешено отдавать только этот каталог сверх проекта.
+    fs: {
+      // Пути — относительно корня проекта Vite (ui/).
+      allow: [".", "../assets/fonts"],
+    },
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   build: {

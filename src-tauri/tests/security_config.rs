@@ -160,12 +160,14 @@ fn permission_ids() -> Vec<String> {
     ids
 }
 
-/// Каждая команда ядра разрешена как `allow-<имя-через-дефис>`, и нет разрешений
-/// `allow-*` для команд вне списка (ADR-0003 п. 5, SHELL-1).
+/// Каждая рабочая команда ядра разрешена как `allow-<имя-через-дефис>`, и нет разрешений
+/// `allow-*` для команд вне списка (ADR-0003 п. 5, SHELL-1). Команды прототипов
+/// (`PROTO_COMMANDS`) в файлах capabilities не разрешаются: только при запуске сборки с
+/// feature `proto` (`redakcia_app::proto_capability`).
 #[test]
 fn capabilities_match_commands() {
     let ids = permission_ids();
-    let expected: Vec<String> = redakcia_app::commands::COMMANDS
+    let expected: Vec<String> = redakcia_app::commands::APP_COMMANDS
         .iter()
         .map(|c| format!("allow-{}", c.replace('_', "-")))
         .collect();
@@ -178,7 +180,7 @@ fn capabilities_match_commands() {
     for id in ids.iter().filter(|id| id.starts_with("allow-")) {
         assert!(
             expected.contains(id),
-            "разрешение {id} для команды вне commands::COMMANDS"
+            "разрешение {id} для команды вне commands::APP_COMMANDS"
         );
     }
 }

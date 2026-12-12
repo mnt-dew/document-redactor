@@ -15,7 +15,9 @@ step() {
 step "rustfmt"               cargo fmt --all --check
 step "clippy"                cargo clippy --workspace --all-targets --locked -- -D warnings
 step "clippy (feature ts)"   cargo clippy -p redakcia-app --all-targets --features ts --locked -- -D warnings
+step "clippy (feature proto)" cargo clippy -p redakcia-app --all-targets --features proto --locked -- -D warnings
 step "cargo test"            cargo test --workspace --locked
+step "cargo test (feature proto)" cargo test -p redakcia-app --features proto --locked
 step "архитектура"           cargo run -q --locked -p rdk-tool-check-arch --bin check-arch
 step "cargo deny"            cargo deny --locked check
 step "cargo audit"           cargo audit

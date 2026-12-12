@@ -86,6 +86,22 @@ fn check_invariants(r: &LayoutRequest, res: &LayoutResult) {
             }
             prev_bottom = t + h;
             assert!(l.extra_word_spacing_emu >= 0);
+            // bodyEnd: внутри диапазона, после него — только висячие пробелы и разрывы.
+            assert!(l.start <= l.body_end && l.body_end <= l.end, "{l:?}");
+            let tail = slice_utf16(&paragraph_text(p), l.body_end, l.end);
+            assert!(
+                tail.chars().all(|c| c == ' '
+                    || matches!(
+                        c,
+                        '\n' | '\r'
+                            | '\u{000B}'
+                            | '\u{000C}'
+                            | '\u{0085}'
+                            | '\u{2028}'
+                            | '\u{2029}'
+                    )),
+                "{l:?}"
+            );
             if l.hyphen {
                 let text = paragraph_text(p);
                 assert!(

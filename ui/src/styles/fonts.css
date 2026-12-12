@@ -1,0 +1,101 @@
+/* Поставляемые шрифты раскладки (ADR-0002; S0-22). Источник один — assets/fonts/, те же
+   файлы встроены в ядро (crates/layout). Имена гарнитур с префиксом «RDK», чтобы браузер
+   никогда не подставил одноимённый системный шрифт: текст на странице рисуется ровно тем
+   файлом, которым его измерила раскладка. Сопоставление «гарнитура ядра → имя CSS» —
+   src/proto/layoutModel.ts (cssFontFamily). */
+
+@font-face {
+  font-family: "RDK PT Astra Serif";
+  src: url("../../../assets/fonts/PTAstraSerif-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK PT Astra Serif";
+  src: url("../../../assets/fonts/PTAstraSerif-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK PT Astra Serif";
+  src: url("../../../assets/fonts/PTAstraSerif-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK PT Astra Serif";
+  src: url("../../../assets/fonts/PTAstraSerif-BoldItalic.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK Liberation Sans";
+  src: url("../../../assets/fonts/LiberationSans-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK Liberation Sans";
+  src: url("../../../assets/fonts/LiberationSans-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK Liberation Sans";
+  src: url("../../../assets/fonts/LiberationSans-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK Liberation Sans";
+  src: url("../../../assets/fonts/LiberationSans-BoldItalic.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK Liberation Mono";
+  src: url("../../../assets/fonts/LiberationMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK Liberation Mono";
+  src: url("../../../assets/fonts/LiberationMono-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK Liberation Mono";
+  src: url("../../../assets/fonts/LiberationMono-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "RDK Liberation Mono";
+  src: url("../../../assets/fonts/LiberationMono-BoldItalic.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
+  font-display: block;
+}

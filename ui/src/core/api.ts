@@ -3,9 +3,17 @@
 // Каждая экспортируемая функция — обёртка ровно одной команды из
 // generated/commands.json; соответствие проверяет api.test.ts.
 import { invoke } from "@tauri-apps/api/core";
-import type { AppInfo } from "./types";
+import type { AppInfo, ProtoDocument, ProtoLayoutDocument } from "./types";
 
 /** Версии приложения и ядра, ОС и WebView (команда `app_info`). */
 export function appInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("app_info");
+}
+
+/**
+ * Прототип P-1 (S0-22): раскладка синтетического документа ядром (команда
+ * `proto_layout_open`). Документ выбирается из фиксированного списка, путей нет (SHELL-1).
+ */
+export function protoLayoutOpen(document: ProtoDocument): Promise<ProtoLayoutDocument> {
+  return invoke<ProtoLayoutDocument>("proto_layout_open", { document });
 }

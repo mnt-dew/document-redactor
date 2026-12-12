@@ -15,6 +15,13 @@ compile_error!(
      Собирайте релиз командой `pnpm tauri build` (из каталога ui/)."
 );
 
+// Прототипы этапа 0 (feature `proto`, S0-22) — только для `pnpm tauri dev`.
+#[cfg(all(feature = "proto", not(debug_assertions)))]
+compile_error!(
+    "Feature `proto` (прототипные команды и синтетический корпус) недопустима в релизной \
+     сборке. Собирайте релиз без неё: `pnpm tauri build` (из каталога ui/)."
+);
+
 pub mod commands;
 #[cfg(any(test, feature = "ts"))]
 pub mod contract;
@@ -40,6 +47,8 @@ pub fn run() -> Result<(), tauri::Error> {
             os = std::env::consts::OS,
             "приложение запущено"
         );
+        #[cfg(feature = "proto")]
+        app.add_capability(proto_capability())?;
         create_main_window(app)?;
         Ok(())
     });
@@ -49,8 +58,29 @@ pub fn run() -> Result<(), tauri::Error> {
 /// Регистрирует обработчики всех команд из [`commands::COMMANDS`] (ADR-0003 п. 4).
 /// Отдельная функция — чтобы тест `tests/commands_registered.rs` проверял тот же
 /// `generate_handler!` на mock-среде Tauri.
+#[cfg(not(feature = "proto"))]
 pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![commands::app_info::app_info])
+}
+
+/// То же с командами прототипов (feature `proto`).
+#[cfg(feature = "proto")]
+pub fn register_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    builder.invoke_handler(tauri::generate_handler![
+        commands::app_info::app_info,
+        commands::proto_layout::proto_layout_open,
+    ])
+}
+
+/// Разрешения для команд прототипов (feature `proto`): добавляются при запуске, а не файлом
+/// в `capabilities/`, чтобы в сборке без прототипов не было ни команды, ни разрешения
+/// (ADR-0003 п. 5). Только главное окно и только `commands::PROTO_COMMANDS`.
+#[cfg(feature = "proto")]
+pub fn proto_capability() -> tauri::ipc::CapabilityBuilder {
+    commands::PROTO_COMMANDS.iter().fold(
+        tauri::ipc::CapabilityBuilder::new("proto").window(MAIN_WINDOW),
+        |cap, c| cap.permission(format!("allow-{}", c.replace('_', "-"))),
+    )
 }
 
 /// Создаёт главное окно из конфигурации (`create: false`) и вешает белый список навигации:

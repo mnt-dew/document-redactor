@@ -306,6 +306,27 @@ impl FontSet {
         self.face(id).map(|f| f.file)
     }
 
+    /// Имя поставляемой гарнитуры, к которой относится начертание (например,
+    /// «PT Astra Serif»). Нужно интерфейсу, чтобы рисовать текст тем же файлом шрифта,
+    /// которым его измерила раскладка (S0-22).
+    pub fn family_name(&self, id: FaceId) -> Option<&str> {
+        self.families
+            .iter()
+            .find(|f| f.faces.contains(&id))
+            .map(|f| f.name.as_str())
+    }
+
+    /// Начертание (жирный, курсив) по месту в гарнитуре: обычный, жирный, курсив, жирный
+    /// курсив. Нужно интерфейсу, чтобы выбрать тот же файл шрифта через `@font-face`.
+    pub fn face_style(&self, id: FaceId) -> Option<(bool, bool)> {
+        self.families.iter().find_map(|f| {
+            f.faces
+                .iter()
+                .position(|&x| x == id)
+                .map(|i| (i & 1 == 1, i & 2 == 2))
+        })
+    }
+
     /// Ширина символа по таблице `hmtx` (без shaping), в единицах шрифта.
     pub fn char_advance(&self, id: FaceId, c: char) -> Option<u16> {
         let face = &self.face(id)?.face;
@@ -408,5 +429,21 @@ mod tests {
         let m = fs.metrics(r.face).unwrap();
         assert_eq!(m.units_per_em, 2048);
         assert_eq!((m.ascender, m.descender, m.line_gap), (1825, 443, 87));
+    }
+
+    #[test]
+    fn family_name_of_resolved_face() {
+        let fs = font_set().unwrap();
+        let cases = [
+            ("Times New Roman", true, true, "PT Astra Serif"),
+            ("Arial", false, true, "Liberation Sans"),
+            ("Courier New", true, false, "Liberation Mono"),
+            ("Неизвестный шрифт", false, false, "PT Astra Serif"),
+        ];
+        for (family, bold, italic, expected) in cases {
+            let r = fs.resolve(family, bold, italic);
+            assert_eq!(fs.family_name(r.face), Some(expected), "{family}");
+            assert_eq!(fs.face_style(r.face), Some((bold, italic)), "{family}");
+        }
     }
 }

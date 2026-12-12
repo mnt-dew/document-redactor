@@ -531,6 +531,7 @@ impl<'a> Pager<'a> {
                 paragraph_id: para.id.clone(),
                 start: u16_at(line.start),
                 end: u16_at(line.end),
+                body_end: u16_at(line.body_end),
                 x_emu: to_emu(x)?,
                 top_emu: to_emu(self.y)?,
                 baseline_emu: to_emu(self.y + baseline)?,

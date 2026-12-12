@@ -2562,6 +2562,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror 2.0.21",
+ "ts-rs",
  "unicode-linebreak",
 ]
 
@@ -2612,6 +2613,7 @@ name = "redakcia-app"
 version = "0.1.0"
 dependencies = [
  "os_info",
+ "rdk-layout",
  "rdk-model",
  "serde",
  "serde_json",

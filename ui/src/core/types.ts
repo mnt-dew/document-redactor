@@ -11,7 +11,16 @@ import type { CoreError } from "./generated/CoreError";
 export type { AppInfo } from "./generated/AppInfo";
 export type { CoreError } from "./generated/CoreError";
 export type { ErrorCode } from "./generated/ErrorCode";
+export type { LayoutResult } from "./generated/LayoutResult";
+export type { LineBox } from "./generated/LineBox";
 export type { OsKind } from "./generated/OsKind";
+export type { PageGeometry } from "./generated/PageGeometry";
+export type { PageLayout } from "./generated/PageLayout";
+export type { ProtoDocument } from "./generated/ProtoDocument";
+export type { ProtoLayoutDocument } from "./generated/ProtoLayoutDocument";
+export type { ProtoParagraph } from "./generated/ProtoParagraph";
+export type { ProtoRun } from "./generated/ProtoRun";
+export type { Timings } from "./generated/Timings";
 export type { WebviewEngine } from "./generated/WebviewEngine";
 export type { WebviewInfo } from "./generated/WebviewInfo";
 

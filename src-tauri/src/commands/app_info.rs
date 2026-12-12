@@ -44,9 +44,8 @@ pub struct AppInfo {
     /// Например, «Windows 11 Pro (10.0.26100)», «Astra Linux 1.8», «RED OS 8».
     pub os_release: String,
     pub webview: WebviewInfo,
-    /// Хэш набора поставляемых шрифтов (ADR-0002 п. 5). Модуль `layout` вычисляет его
-    /// с S0-20, но оболочка подключит `layout` только в S0-22 (команда
-    /// `protoLayoutOpen`); до этого — пустая строка.
+    /// Хэш набора поставляемых шрифтов (ADR-0002 п. 5); пустая строка, если набор шрифтов
+    /// не загрузился (ошибку покажет команда раскладки).
     pub font_set_hash: String,
 }
 
@@ -70,7 +69,9 @@ pub fn collect() -> AppInfo {
             engine: current_engine(),
             version: webview_version,
         },
-        font_set_hash: String::new(),
+        font_set_hash: rdk_layout::font_set()
+            .map(|f| f.hash().to_owned())
+            .unwrap_or_default(),
     }
 }
 
@@ -281,6 +282,11 @@ mod tests {
         let info = collect();
         assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
         assert!(!info.os_release.is_empty());
+        assert_eq!(
+            info.font_set_hash.len(),
+            64,
+            "SHA-256 набора шрифтов (ADR-0002 п. 5)"
+        );
         if cfg!(windows) {
             assert_eq!(info.os, OsKind::Windows);
             assert_eq!(info.webview.engine, WebviewEngine::Webview2);

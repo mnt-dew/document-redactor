@@ -14,8 +14,9 @@
 
 pub mod app_info;
 pub mod names;
+pub mod proto_layout;
 
-pub use names::COMMANDS;
+pub use names::{APP_COMMANDS, COMMANDS, PROTO_COMMANDS};
 
 use crate::CoreError;
 

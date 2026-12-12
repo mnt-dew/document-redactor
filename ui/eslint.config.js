@@ -73,7 +73,7 @@ export default tseslint.config(
     rules: { "no-restricted-imports": "off", "no-restricted-syntax": "off" },
   },
   {
-    files: ["*.config.{js,ts}"],
+    files: ["*.config.{js,ts}", "scripts/**/*.js"],
     languageOptions: { globals: globals.node },
   },
   {

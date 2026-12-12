@@ -8,6 +8,7 @@ use crate::LayoutError;
 use crate::units::{Emu, mm};
 
 /// Геометрия страницы.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageGeometry {
@@ -209,6 +210,7 @@ impl LayoutRequest {
 }
 
 /// Строка на странице.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LineBox {
@@ -218,6 +220,10 @@ pub struct LineBox {
     /// Конец строки (не включая), UTF-16. Диапазоны строк абзаца идут подряд и покрывают весь
     /// текст; пробелы в конце строки входят в диапазон, но не в ширину.
     pub end: u32,
+    /// Конец видимой части строки, UTF-16: `end` без висячих пробелов и принудительных
+    /// разрывов в конце (`start <= bodyEnd <= end`). Интерфейс рисует `[start, bodyEnd)`,
+    /// чтобы не повторять правила висячих символов ядра (S0-22).
+    pub body_end: u32,
     /// Левый край строки от левого края страницы.
     pub x_emu: Emu,
     /// Верх строки от верхнего края страницы (`topEmu + heightEmu` — низ строки).
@@ -241,6 +247,7 @@ pub struct LineBox {
 }
 
 /// Страница.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageLayout {
@@ -249,6 +256,7 @@ pub struct PageLayout {
 }
 
 /// Время этапов раскладки, микросекунды (для K3/K4). В снимки не входит.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Timings {
@@ -258,6 +266,7 @@ pub struct Timings {
 }
 
 /// Результат раскладки.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LayoutResult {

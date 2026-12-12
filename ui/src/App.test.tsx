@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./core/api", () => ({
   appInfo: () => Promise.reject(new Error("нет ядра в тесте")),
+  protoLayoutOpen: () => Promise.reject(new Error("нет ядра в тесте")),
 }));
 
 import { App } from "./App";
