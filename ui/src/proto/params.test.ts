@@ -9,11 +9,20 @@ describe("parseProtoParams", () => {
   it("открытие прототипа, документ, масштаб и самопроверка", () => {
     expect(parseProtoParams("?proto=layout&doc=contractShort&zoom=150&selfcheck=all")).toEqual({
       open: true,
+      mode: "layout",
       document: "contractShort",
       zoom: 1.5,
       selfCheck: "all",
     });
     expect(parseProtoParams("?proto=layout&selfcheck=1").selfCheck).toBe("current");
+  });
+
+  it("редактор (S0-23)", () => {
+    expect(parseProtoParams("?proto=edit")).toEqual({
+      ...DEFAULT_PARAMS,
+      open: true,
+      mode: "edit",
+    });
   });
 
   it("неизвестные значения не проходят", () => {

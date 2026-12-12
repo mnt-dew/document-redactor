@@ -26,7 +26,14 @@ describe("единицы", () => {
 });
 
 function run(text: string, bold = false): ProtoRun {
-  return { text, layoutFamily: "PT Astra Serif", sizeHalfPt: 28, bold, italic: false };
+  return {
+    text,
+    fontFamily: "Times New Roman",
+    layoutFamily: "PT Astra Serif",
+    sizeHalfPt: 28,
+    bold,
+    italic: false,
+  };
 }
 
 describe("lineSegments", () => {
@@ -62,7 +69,18 @@ describe("lineSegments", () => {
     const idx = indexParagraph({
       id: "p",
       runs: [run("абв\u00AD"), run("где", true)],
-      strut: { layoutFamily: "PT Astra Serif", sizeHalfPt: 28, bold: false, italic: false },
+      strut: {
+        fontFamily: "Times New Roman",
+        layoutFamily: "PT Astra Serif",
+        sizeHalfPt: 28,
+        bold: false,
+        italic: false,
+      },
+      align: "left",
+      firstLineIndentEmu: 0,
+      lineSpacing240: 240,
+      spaceBeforeEmu: 0,
+      spaceAfterEmu: 0,
     });
     const segs = lineSegments(idx, 0, 4, true);
     expect(segs.map((s) => [s.kind, s.text, s.style.bold])).toEqual([

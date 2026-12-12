@@ -1,7 +1,7 @@
 // Прототип P-1 (S0-22; RISK-1, ED-1; ADR-0001): постраничный вид только для чтения по
 // раскладке ядра, масштаб 50–200 % (K6) и геометрическая самопроверка (K1) с отчётом в JSON.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { protoLayoutOpen } from "../core/api";
+import { protoLayoutClose, protoLayoutOpen } from "../core/api";
 import { isCoreError, type ProtoDocument, type ProtoLayoutDocument } from "../core/types";
 import { buildPages } from "./layoutModel";
 import { loadFonts, measureLines, nextFrames } from "./measure";
@@ -32,13 +32,19 @@ type LoadState =
 export interface ProtoLayoutViewProps {
   initial: ProtoParams;
   load?: (document: ProtoDocument) => Promise<ProtoLayoutDocument>;
+  /** Закрытие сеанса раскладки (S0-23): виду только для чтения сеанс не нужен. */
+  close?: (sessionId: string) => Promise<void>;
 }
 
 function percent(zoom: number): string {
   return `${String(Math.round(zoom * 100))} %`;
 }
 
-export function ProtoLayoutView({ initial, load = protoLayoutOpen }: ProtoLayoutViewProps) {
+export function ProtoLayoutView({
+  initial,
+  load = protoLayoutOpen,
+  close = protoLayoutClose,
+}: ProtoLayoutViewProps) {
   const [docKind, setDocKind] = useState<ProtoDocument>(initial.document);
   const [zoom, setZoom] = useState(() => clampZoom(initial.zoom));
   const [state, setState] = useState<LoadState>({ kind: "loading" });
@@ -53,6 +59,7 @@ export function ProtoLayoutView({ initial, load = protoLayoutOpen }: ProtoLayout
     let alive = true;
     load(docKind).then(
       (doc) => {
+        void close(doc.sessionId).catch(() => undefined);
         if (alive) setState({ kind: "ready", doc });
       },
       (e: unknown) => {
@@ -67,7 +74,7 @@ export function ProtoLayoutView({ initial, load = protoLayoutOpen }: ProtoLayout
     return () => {
       alive = false;
     };
-  }, [docKind, load]);
+  }, [docKind, load, close]);
 
   const doc = state.kind === "ready" ? state.doc : null;
   const pages = useMemo(() => (doc ? buildPages(doc) : []), [doc]);

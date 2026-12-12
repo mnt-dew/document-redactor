@@ -1,4 +1,4 @@
-// Небольшой документ в форме ответа proto_layout_open для тестов прототипа (S0-22).
+// Небольшой документ в форме ответа proto_layout_open для тестов прототипов (S0-22, S0-23).
 // Числа подобраны вручную и не обязаны совпадать с раскладкой ядра.
 import type { ProtoLayoutDocument } from "../../core/types";
 
@@ -8,6 +8,7 @@ export const PARA_2 = "00000000-0000-4000-8000-000000000002";
 /** Абзац из двух фрагментов на две строки (разрыв на мягком переносе) и пустой абзац. */
 export function fixtureDocument(): ProtoLayoutDocument {
   return {
+    sessionId: "layout-1",
     geometry: {
       widthEmu: 7_560_000,
       heightEmu: 10_692_000,
@@ -22,6 +23,7 @@ export function fixtureDocument(): ProtoLayoutDocument {
         runs: [
           {
             text: "Цена 3\u00A0500\u00A0000 руб. ",
+            fontFamily: "Times New Roman",
             layoutFamily: "PT Astra Serif",
             sizeHalfPt: 28,
             bold: false,
@@ -29,18 +31,41 @@ export function fixtureDocument(): ProtoLayoutDocument {
           },
           {
             text: "пред\u00ADусмотрено жирным",
+            fontFamily: "Times New Roman",
             layoutFamily: "PT Astra Serif",
             sizeHalfPt: 28,
             bold: true,
             italic: false,
           },
         ],
-        strut: { layoutFamily: "PT Astra Serif", sizeHalfPt: 28, bold: false, italic: false },
+        strut: {
+          fontFamily: "Times New Roman",
+          layoutFamily: "PT Astra Serif",
+          sizeHalfPt: 28,
+          bold: false,
+          italic: false,
+        },
+        align: "justify",
+        firstLineIndentEmu: 450_000,
+        lineSpacing240: 240,
+        spaceBeforeEmu: 0,
+        spaceAfterEmu: 0,
       },
       {
         id: PARA_2,
         runs: [],
-        strut: { layoutFamily: "Liberation Sans", sizeHalfPt: 24, bold: false, italic: true },
+        strut: {
+          fontFamily: "Arial",
+          layoutFamily: "Liberation Sans",
+          sizeHalfPt: 24,
+          bold: false,
+          italic: true,
+        },
+        align: "left",
+        firstLineIndentEmu: 0,
+        lineSpacing240: 240,
+        spaceBeforeEmu: 0,
+        spaceAfterEmu: 0,
       },
     ],
     layout: {
@@ -94,6 +119,12 @@ export function fixtureDocument(): ProtoLayoutDocument {
               heightEmu: 204_452,
               extraWordSpacingEmu: 0,
               hyphen: false,
+              emptyFont: {
+                layoutFamily: "Liberation Sans",
+                sizeHalfPt: 24,
+                bold: false,
+                italic: true,
+              },
             },
           ],
         },

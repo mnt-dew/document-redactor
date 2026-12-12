@@ -1,0 +1,94 @@
+/* Прототип редактора, вариант C1 (S0-23; ADR-0001). Положение абзацев, высота строк, шрифт
+   абзаца и word-spacing задают декорации ProseMirror через CSSOM (editor/decorations.ts);
+   здесь — только общее для всех. Браузер строки не переносит: white-space: pre, разрывы —
+   виджеты на позициях из раскладки ядра. */
+.pl-scroll {
+  padding-bottom: 24px;
+}
+
+.pl-ribbon {
+  position: relative;
+  margin: 0 auto;
+}
+
+.pl-page {
+  position: absolute;
+  left: 0;
+  background: var(--color-page);
+  box-shadow: 0 1px 6px var(--color-page-shadow);
+}
+
+.pl-editor-host {
+  position: absolute;
+  top: 0;
+  height: 100%;
+}
+
+.pl-editor {
+  position: relative;
+  height: 100%;
+  outline: none;
+  color: var(--color-page-text);
+  white-space: pre;
+  /* Ядро формирует глифы без кернинга и лигатур (ADR-0001 п. 2, shaping.rs). */
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-feature-settings:
+    "kern" 0,
+    "liga" 0,
+    "clig" 0,
+    "calt" 0,
+    "dlig" 0,
+    "hlig" 0;
+  font-synthesis: none;
+  font-optical-sizing: none;
+  text-rendering: geometricPrecision;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  hyphens: manual;
+}
+
+/* Абзац: верх и шрифт — из декорации узла; строки — по виджетам-разрывам. */
+.pl-editor .pl-para {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  padding: 0;
+  white-space: pre;
+  text-align: left;
+  text-indent: 0;
+  letter-spacing: 0;
+  word-spacing: 0;
+  text-transform: none;
+}
+
+.pl-editor strong {
+  font-weight: 700;
+}
+
+.pl-editor em {
+  font-style: italic;
+}
+
+/* Распорка в начале строки: ширина — отступ строки от левого поля, высота — от низа
+   предыдущей строки до базовой линии (низ пустого inline-block стоит на базовой линии). */
+.pl-rise {
+  display: inline-block;
+  vertical-align: baseline;
+}
+
+/* Минимум из prosemirror-view/style/prosemirror.css. */
+.pl-editor.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+.pl-editor.ProseMirror-hideselection {
+  caret-color: transparent;
+}
+
+.pl-editor img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+}

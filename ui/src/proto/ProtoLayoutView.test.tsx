@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../core/api", () => ({
   protoLayoutOpen: () => Promise.reject(new Error("в тестах передаётся load")),
+  protoLayoutClose: () => Promise.resolve(),
 }));
 
 import type { ProtoDocument, ProtoLayoutDocument } from "../core/types";
