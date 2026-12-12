@@ -11,6 +11,6 @@
 | [0005](0005-zip-xml-input-safety.md) | Разбор ZIP/XML, лимиты, фаззинг | принято; числа лимитов уточняет S1-07 | `crates/model/src/container`, `crates/io_docx`, `fuzz/` |
 | [0006](0006-document-model-ce-tree.md) | Модель документа: дерево СЕ | принято | `crates/model` |
 | [0007](0007-rdk-file-format.md) | Формат `.rdk` | принято | `crates/model/src/rdk` |
-| [0008](0008-docx-model-mapping.md) | Соответствие DOCX ↔ модель | предложено; спайк S1-03 учтён, «принято» после ручной проверки S1-03 заказчиком | `crates/io_docx`, `crates/parser` |
+| [0008](0008-docx-model-mapping.md) | Соответствие DOCX ↔ модель | принято (S1-03 пройден; закладка — подсказка, UUID восстанавливается по карте и соседним якорям) | `crates/io_docx`, `crates/parser` |
 | [0009](0009-file-dialogs-doc-handles.md) | Диалоги выбора файлов, дескрипторы | принято; проверка на Astra/РЕД ОС отложена | `src-tauri/src`, `crates/storage/src/file` |
 | [0010](0010-shaping-harfrust-skrifa.md) | `harfrust` + `skrifa` вместо `rustybuzz` + `ttf-parser` (меняет 0001 п. 2) | предложено; «принято» после S1-27 | `crates/layout`, `crates/io_pdf`, `tools/font-metrics` |
