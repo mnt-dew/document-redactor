@@ -2604,6 +2604,11 @@ version = "0.1.0"
 [[package]]
 name = "rdk-storage"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "sha2",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "rdk-tool-check-arch"
@@ -2621,6 +2626,13 @@ dependencies = [
  "sha2",
  "thiserror 2.0.21",
  "ttf-parser",
+]
+
+[[package]]
+name = "rdk-tool-storage-probe"
+version = "0.1.0"
+dependencies = [
+ "rdk-storage",
 ]
 
 [[package]]
