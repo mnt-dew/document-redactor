@@ -18,7 +18,13 @@ text: string, format: NumberFormat, suffix: NumberSuffix,
 /**
  * Только при `format = insert`.
  */
-insertStyle?: InsertStyle | null, separator: NumberSeparator,
+insertStyle?: InsertStyle | null,
+/**
+ * Ряд основы номера-вставки: «в(1)» — `russianLower`, «IV(1)» — `romanUpper` (п. 53
+ * относится к любым СЕ). Только при `format = insert`, не `insert` и не `other`;
+ * нет поля — основа десятичная («5(1)», «2.3(1)»).
+ */
+insertBaseFormat?: NumberFormat | null, separator: NumberSeparator,
 /**
  * Оформление самого номера, если отличается от абзаца.
  */

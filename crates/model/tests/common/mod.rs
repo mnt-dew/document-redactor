@@ -96,6 +96,7 @@ pub fn number(text: &str) -> CeNumber {
         format: NumberFormat::Decimal,
         suffix: NumberSuffix::Dot,
         insert_style: None,
+        insert_base_format: None,
         separator: NumberSeparator::Tab,
         run_props: None,
         word: None,

@@ -70,6 +70,8 @@ pub enum NumberFormat {
     RussianLower,
     RussianUpper,
     LatinLower,
+    /// «A», «B» (`upperLetter` Word).
+    LatinUpper,
     /// «IV» (главы, п. 17).
     RomanUpper,
     RomanLower,
@@ -147,6 +149,11 @@ pub struct CeNumber {
     /// Только при `format = insert`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insert_style: Option<InsertStyle>,
+    /// Ряд основы номера-вставки: «в(1)» — `russianLower`, «IV(1)» — `romanUpper` (п. 53
+    /// относится к любым СЕ). Только при `format = insert`, не `insert` и не `other`;
+    /// нет поля — основа десятичная («5(1)», «2.3(1)»).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insert_base_format: Option<NumberFormat>,
     pub separator: NumberSeparator,
     /// Оформление самого номера, если отличается от абзаца.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -294,6 +301,7 @@ mod tests {
             format: NumberFormat::Decimal,
             suffix: NumberSuffix::Dot,
             insert_style: None,
+            insert_base_format: None,
             separator: NumberSeparator::Tab,
             run_props: None,
             word: None,

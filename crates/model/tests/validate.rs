@@ -1002,3 +1002,23 @@ fn walk_visits_all_including_cells() {
     assert_eq!(n, 2 + 9 + 2 + 1);
     ok(&d);
 }
+
+#[test]
+fn insert_base_format_rules() {
+    let mut b = B::new();
+    let mut pt = b.point("в(1)");
+    pt.number.as_mut().unwrap().insert_base_format = Some(NumberFormat::RussianLower);
+    only(&doc(vec![pt]), Rule::InsertBaseWithoutInsert);
+
+    let mut pt = b.point("в(1)");
+    let n = pt.number.as_mut().unwrap();
+    n.format = NumberFormat::Insert;
+    n.insert_base_format = Some(NumberFormat::Other);
+    only(&doc(vec![pt]), Rule::InsertBaseInvalid);
+
+    let mut pt = b.point("IV(1)");
+    let n = pt.number.as_mut().unwrap();
+    n.format = NumberFormat::Insert;
+    n.insert_base_format = Some(NumberFormat::RomanUpper);
+    ok(&doc(vec![pt]));
+}

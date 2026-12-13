@@ -23,6 +23,7 @@ MODEL-1 требует дерево структурных единиц (СЕ) �
    - `text` — каноническая запись: «2.3», «а», «IV», вставка — всегда «5(1)», в том числе показанная надстрочным индексом;
    - `format` (план 3.3), `suffix`, `word`;
    - `insert_style`: `brackets` | `superscript` — только при `format = insert` (п. 53 Приказа № 222);
+   - `insert_base_format` — ряд основы вставки (`russianLower` для «в(1)», `romanUpper` для «IV(1)», п. 53 относится к любым СЕ); только при `format = insert`, не `insert`/`other`; нет поля — десятичная основа. `validate()`: `InsertBaseWithoutInsert`, `InsertBaseInvalid`. Формат `latinUpper` добавлен в `NumberFormat` (S1-06);
    - `separator`: `tab` | `space` | `none` — что стоит после номера (как `w:suff`);
    - `run_props` — оформление самого номера (жирный и т.п.), если отличается от абзаца;
    - `source` (`auto`/`manual`) — справочное поле происхождения: экспорт его не учитывает (ADR-0008), в сравнение структуры (план 3.4) не входит.

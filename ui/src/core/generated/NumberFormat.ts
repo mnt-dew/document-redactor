@@ -3,4 +3,4 @@
 /**
  * Ряд номера.
  */
-export type NumberFormat = "decimal" | "decimalMulti" | "russianLower" | "russianUpper" | "latinLower" | "romanUpper" | "romanLower" | "insert" | "other";
+export type NumberFormat = "decimal" | "decimalMulti" | "russianLower" | "russianUpper" | "latinLower" | "latinUpper" | "romanUpper" | "romanLower" | "insert" | "other";

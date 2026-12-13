@@ -11,18 +11,28 @@
 //!   [`NumberError::Overflow`]; переход на цифры делает вызывающий. Разбор и форматирование
 //!   понимают и удвоенные «аа», «бб» (так Word нумерует после «я»), чтобы импорт не терял номера.
 //! - п. 53: номер-вставка «5(1)»; каноническая запись — со скобками, надстрочный «5¹»
-//!   (`InsertStyle::Superscript`) — вид отображения.
+//!   (`InsertStyle::Superscript`) — вид отображения. П. 53 относится к любым СЕ, поэтому основа
+//!   вставки может быть не только арабской: «в(1)», «IV(1)», «а¹» (ряд основы — в
+//!   [`Label::Insert::base_format`], в модели — `CeNumber::insert_base_format`). При разборе
+//!   без явного ряда основа определяется по знакам; неоднозначные записи («i», «v», «x» — латиница
+//!   или римские) разбираются как латинские строчные, а прописные «I», «V», «X» — как римские;
+//!   если ряд известен, используйте [`parse_insert_with`].
 //! - п. 21, 37 и MODEL-6: абзацы нумеруются внутри СЕ, первым считается тот абзац, с которого
 //!   начинается СЕ (в модели это первый потомок-`paragraph`). Прочие потомки (подпункты и др.)
 //!   не считаются, но порядок абзацев не нарушают.
-//! - п. 9 и MODEL-5: преамбула в подсчёт не входит; MODEL-4: утратившие силу абзацы считаются.
-//!   Исключённые (`excluded`) тоже считаются: СЕ остаётся в дереве и держит свой номер
-//!   (толкование, уточняется на этапе 4, R-10).
+//! - п. 9 и MODEL-5: преамбула в подсчёт не входит. MODEL-4 и п. 47 пп. 3: утратившие силу
+//!   (`repealed`) абзацы считаются, номера последующих не меняются. Исключённые (`excluded`)
+//!   абзацы не считаются: «при исключении абзацев из акта, не вступившего в силу, пересчет
+//!   абзацев осуществляется» (п. 47 пп. 3), поэтому последующие абзацы сдвигаются.
+//! - Позиционный подсчёт верен при соблюдении п. 47 пп. 1–2 и п. 52 абз. 2: абзацы
+//!   добавляются только в конец СЕ, а вставка абзаца в середину — только новой редакцией СЕ.
+//!   Контроль этого правила — не здесь (этап 4, проверки VAL).
 //! - Абзацы вне СЕ-родителя (прямо в `body`) и в ячейках таблиц не нумеруются.
 
 use std::collections::BTreeMap;
 
-use crate::{Ce, CeId, CeKind, Document, InsertStyle, NumberFormat};
+use crate::{Ce, CeId, CeKind, CeStatus, Document};
+pub use crate::{InsertStyle, NumberFormat};
 
 /// Ошибка форматирования или разбора номера.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -36,7 +46,7 @@ pub enum NumberError {
     /// Текст не разобран в этом формате.
     #[error("номер не разобран")]
     Parse,
-    /// Формат без правил разбора (`other`) или значение не подходит формату.
+    /// Формат номера без правил разбора (`other`) или значение не подходит формату.
     #[error("формат номера не поддерживается")]
     Unsupported,
 }
@@ -48,8 +58,24 @@ pub enum Label {
     Single(u32),
     /// Многоуровневый «2.3.1».
     Multi(Vec<u32>),
-    /// Вставка «5(1)» / «2.3(2)»: основа и порядковый номер вставки.
-    Insert { base: Vec<u32>, n: u32 },
+    /// Вставка «5(1)», «2.3(2)», «в(1)», «IV(1)» (п. 53).
+    Insert {
+        /// Ряд основы: десятичный (`Decimal` — один уровень, `DecimalMulti`), буквы, римские.
+        base_format: NumberFormat,
+        /// Значения основы: у однозначных рядов один элемент.
+        base: Vec<u32>,
+        /// Порядковый номер вставки с 1.
+        n: u32,
+    },
+}
+
+/// Составные части разобранной вставки.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InsertParts {
+    pub base_format: NumberFormat,
+    pub base: Vec<u32>,
+    pub n: u32,
+    pub style: InsertStyle,
 }
 
 /// Букв в ряду русского алфавита у Word.
@@ -60,6 +86,8 @@ pub const LATIN_LEN: u32 = 26;
 pub const MAX_LETTER_REPEAT: u32 = 9;
 /// Наибольшее римское число.
 pub const MAX_ROMAN: u32 = 3999;
+/// Наибольшее число уровней многоуровневого номера («1.1.1.1.1.1.1.1.1»).
+pub const MAX_LEVELS: usize = 9;
 
 /// Ряд русских букв Word (ADR-0008 п. 2.4): без «ё», «й», «ъ», «ь».
 pub const RUSSIAN_LETTERS: [char; 29] = [
@@ -105,18 +133,22 @@ pub fn parse_decimal(s: &str) -> Result<u32, NumberError> {
     s.parse::<u32>().map_err(|_| NumberError::Parse)
 }
 
-/// «2.3.1».
+/// «2.3.1»: от 1 до [`MAX_LEVELS`] уровней.
 pub fn format_multi(parts: &[u32]) -> Result<String, NumberError> {
-    if parts.is_empty() {
+    if parts.is_empty() || parts.len() > MAX_LEVELS {
         return Err(NumberError::OutOfRange);
     }
     let v: Result<Vec<String>, _> = parts.iter().map(|&p| format_decimal(p)).collect();
     Ok(v?.join("."))
 }
 
-/// Разбор «2.3.1» (один уровень тоже допустим).
+/// Разбор «2.3.1» (один уровень тоже допустим); больше [`MAX_LEVELS`] уровней — `Parse`.
 pub fn parse_multi(s: &str) -> Result<Vec<u32>, NumberError> {
-    s.split('.').map(parse_decimal).collect()
+    let parts: Vec<&str> = s.split('.').take(MAX_LEVELS + 1).collect();
+    if parts.len() > MAX_LEVELS {
+        return Err(NumberError::Parse);
+    }
+    parts.into_iter().map(parse_decimal).collect()
 }
 
 // ---------- римские ----------
@@ -194,27 +226,26 @@ fn format_letters(n: u32, alphabet: &[char], upper: bool) -> Result<String, Numb
     Ok(std::iter::repeat_n(c, ((n - 1) / len + 1) as usize).collect())
 }
 
+/// Разбор повтора одной буквы; результат сверяется с канонической формой, поэтому
+/// посторонние символы с «особым» регистром («İ» U+0130, «K» U+212A) не проходят.
 fn parse_letters(s: &str, alphabet: &[char], upper: bool) -> Result<u32, NumberError> {
-    let mut it = s.chars();
-    let first = it.next().ok_or(NumberError::Parse)?;
-    let count = 1 + it.clone().count() as u32;
-    if it.any(|c| c != first) || count > MAX_LETTER_REPEAT {
+    // Не более MAX_LETTER_REPEAT + 1 символов: длинную строку целиком не обходим.
+    let chars: Vec<char> = s.chars().take(MAX_LETTER_REPEAT as usize + 1).collect();
+    let first = *chars.first().ok_or(NumberError::Parse)?;
+    if chars.len() > MAX_LETTER_REPEAT as usize || chars.iter().any(|&c| c != first) {
         return Err(NumberError::Parse);
     }
-    let lower = if upper {
-        first.to_lowercase().next().unwrap_or(first)
-    } else {
-        first
-    };
+    let lower = first.to_lowercase().next().unwrap_or(first);
     let idx = alphabet
         .iter()
         .position(|&c| c == lower)
         .ok_or(NumberError::Parse)? as u32;
-    // Верхний регистр должен быть именно верхним: «А», а не «а».
-    if upper && lower == first {
-        return Err(NumberError::Parse);
+    let n = (chars.len() as u32 - 1) * alphabet.len() as u32 + idx + 1;
+    if format_letters(n, alphabet, upper).as_deref() == Ok(s) {
+        Ok(n)
+    } else {
+        Err(NumberError::Parse)
     }
-    Ok((count - 1) * alphabet.len() as u32 + idx + 1)
 }
 
 /// «а», «б»… (п. 19); после «я» (n > 29) — «аа», «бб», как у Word.
@@ -239,34 +270,92 @@ pub fn parse_latin(s: &str, upper: bool) -> Result<u32, NumberError> {
 
 // ---------- вставки ----------
 
-/// Каноническая запись вставки «5(1)» / «2.3(2)» (п. 53).
-pub fn format_insert(base: &[u32], n: u32) -> Result<String, NumberError> {
-    Ok(format!("{}({})", format_multi(base)?, format_decimal(n)?))
+/// Ряды, допустимые для основы вставки.
+fn base_format_ok(f: NumberFormat) -> bool {
+    !matches!(f, NumberFormat::Insert | NumberFormat::Other)
 }
 
-/// Запись вставки в заданном виде: «5(1)» или «5¹» (`insert_style`, ED-3).
+/// Текст основы в ряду `f`; у однозначных рядов — ровно один элемент.
+fn format_base(f: NumberFormat, base: &[u32]) -> Result<String, NumberError> {
+    if !base_format_ok(f) {
+        return Err(NumberError::Unsupported);
+    }
+    if f == NumberFormat::DecimalMulti {
+        return format_multi(base);
+    }
+    match base {
+        [n] => format_label(f, &Label::Single(*n)),
+        _ => Err(NumberError::OutOfRange),
+    }
+}
+
+fn parse_base(f: NumberFormat, s: &str) -> Result<Vec<u32>, NumberError> {
+    match parse_label(f, s)? {
+        Label::Single(n) => Ok(vec![n]),
+        Label::Multi(p) => Ok(p),
+        Label::Insert { .. } => Err(NumberError::Unsupported),
+    }
+}
+
+/// Порядок определения ряда основы, когда он неизвестен (см. doc модуля).
+const BASE_GUESS: [NumberFormat; 7] = [
+    NumberFormat::DecimalMulti,
+    NumberFormat::RussianLower,
+    NumberFormat::RussianUpper,
+    NumberFormat::LatinLower,
+    NumberFormat::RomanUpper,
+    NumberFormat::LatinUpper,
+    NumberFormat::RomanLower,
+];
+
+fn parse_base_any(s: &str) -> Result<(NumberFormat, Vec<u32>), NumberError> {
+    for f in BASE_GUESS {
+        if let Ok(b) = parse_base(f, s) {
+            return Ok((f, b));
+        }
+    }
+    Err(NumberError::Parse)
+}
+
+/// Каноническая запись вставки с десятичной основой «5(1)» / «2.3(2)» (п. 53).
+pub fn format_insert(base: &[u32], n: u32) -> Result<String, NumberError> {
+    format_insert_of(NumberFormat::DecimalMulti, base, n, InsertStyle::Brackets)
+}
+
+/// Запись вставки с десятичной основой в заданном виде: «5(1)» или «5¹» (`insert_style`, ED-3).
 pub fn format_insert_styled(
     base: &[u32],
     n: u32,
     style: InsertStyle,
 ) -> Result<String, NumberError> {
+    format_insert_of(NumberFormat::DecimalMulti, base, n, style)
+}
+
+/// Запись вставки с основой любого ряда: «в(1)», «IV¹».
+pub fn format_insert_of(
+    base_format: NumberFormat,
+    base: &[u32],
+    n: u32,
+    style: InsertStyle,
+) -> Result<String, NumberError> {
+    let b = format_base(base_format, base)?;
     match style {
-        InsertStyle::Brackets => format_insert(base, n),
+        InsertStyle::Brackets => Ok(format!("{b}({})", format_decimal(n)?)),
         InsertStyle::Superscript => {
             let sup: String = format_decimal(n)?
                 .bytes()
-                .map(|b| SUPERSCRIPT[usize::from(b - b'0')])
+                .map(|d| SUPERSCRIPT[usize::from(d - b'0')])
                 .collect();
-            Ok(format!("{}{}", format_multi(base)?, sup))
+            Ok(format!("{b}{sup}"))
         }
     }
 }
 
-/// Разбор вставки в любой из двух записей; возвращает основу, номер и вид записи.
-pub fn parse_insert(s: &str) -> Result<(Vec<u32>, u32, InsertStyle), NumberError> {
+/// Разделяет запись вставки на основу и номер; основа — как есть.
+fn split_insert(s: &str) -> Result<(&str, u32, InsertStyle), NumberError> {
     if let Some(body) = s.strip_suffix(')') {
         let (base, n) = body.split_once('(').ok_or(NumberError::Parse)?;
-        return Ok((parse_multi(base)?, parse_decimal(n)?, InsertStyle::Brackets));
+        return Ok((base, parse_decimal(n)?, InsertStyle::Brackets));
     }
     // Надстрочный: хвост из надстрочных цифр.
     let tail_start = s
@@ -282,17 +371,55 @@ pub fn parse_insert(s: &str) -> Result<(Vec<u32>, u32, InsertStyle), NumberError
         .map(|d| char::from(b'0' + d as u8))
         .collect();
     Ok((
-        parse_multi(&s[..tail_start])?,
+        &s[..tail_start],
         parse_decimal(&digits)?,
         InsertStyle::Superscript,
     ))
 }
 
-/// Следующая вставка: «5» → «5(1)», «5(1)» → «5(2)» (канонический вид).
+/// Разбор вставки с десятичной основой в любой из двух записей.
+pub fn parse_insert(s: &str) -> Result<(Vec<u32>, u32, InsertStyle), NumberError> {
+    let (base, n, style) = split_insert(s)?;
+    Ok((parse_multi(base)?, n, style))
+}
+
+/// Разбор вставки, когда ряд основы известен.
+pub fn parse_insert_with(base_format: NumberFormat, s: &str) -> Result<InsertParts, NumberError> {
+    let (base, n, style) = split_insert(s)?;
+    Ok(InsertParts {
+        base_format,
+        base: parse_base(base_format, base)?,
+        n,
+        style,
+    })
+}
+
+/// Разбор вставки с определением ряда основы по знакам (порядок — в doc модуля).
+pub fn parse_insert_any(s: &str) -> Result<InsertParts, NumberError> {
+    let (base, n, style) = split_insert(s)?;
+    let (base_format, base) = parse_base_any(base)?;
+    Ok(InsertParts {
+        base_format,
+        base,
+        n,
+        style,
+    })
+}
+
+/// Следующая вставка в каноническом виде: «5» → «5(1)», «5(1)» → «5(2)», «в» → «в(1)»,
+/// «IV¹» → «IV(2)». Ряд основы определяется по знакам.
 pub fn next_insert(label: &str) -> Result<String, NumberError> {
-    match parse_insert(label) {
-        Ok((base, n, _)) => format_insert(&base, n.checked_add(1).ok_or(NumberError::OutOfRange)?),
-        Err(_) => format_insert(&parse_multi(label)?, 1),
+    match parse_insert_any(label) {
+        Ok(p) => format_insert_of(
+            p.base_format,
+            &p.base,
+            p.n.checked_add(1).ok_or(NumberError::OutOfRange)?,
+            InsertStyle::Brackets,
+        ),
+        Err(_) => {
+            let (f, base) = parse_base_any(label)?;
+            format_insert_of(f, &base, 1, InsertStyle::Brackets)
+        }
     }
 }
 
@@ -307,14 +434,23 @@ pub fn format_label(format: NumberFormat, label: &Label) -> Result<String, Numbe
         (NumberFormat::RussianLower, Label::Single(n)) => format_russian(*n, false),
         (NumberFormat::RussianUpper, Label::Single(n)) => format_russian(*n, true),
         (NumberFormat::LatinLower, Label::Single(n)) => format_latin(*n, false),
+        (NumberFormat::LatinUpper, Label::Single(n)) => format_latin(*n, true),
         (NumberFormat::RomanUpper, Label::Single(n)) => format_roman(*n, true),
         (NumberFormat::RomanLower, Label::Single(n)) => format_roman(*n, false),
-        (NumberFormat::Insert, Label::Insert { base, n }) => format_insert(base, *n),
+        (
+            NumberFormat::Insert,
+            Label::Insert {
+                base_format,
+                base,
+                n,
+            },
+        ) => format_insert_of(*base_format, base, *n, InsertStyle::Brackets),
         _ => Err(NumberError::Unsupported),
     }
 }
 
-/// Разбор текста номера в заданном формате. Для `Insert` принимает обе записи.
+/// Разбор текста номера в заданном формате. Для `Insert` принимает обе записи, ряд основы
+/// определяется по знакам ([`parse_insert_any`]).
 pub fn parse_label(format: NumberFormat, s: &str) -> Result<Label, NumberError> {
     Ok(match format {
         NumberFormat::Decimal => Label::Single(parse_decimal(s)?),
@@ -322,11 +458,16 @@ pub fn parse_label(format: NumberFormat, s: &str) -> Result<Label, NumberError> 
         NumberFormat::RussianLower => Label::Single(parse_russian(s, false)?),
         NumberFormat::RussianUpper => Label::Single(parse_russian(s, true)?),
         NumberFormat::LatinLower => Label::Single(parse_latin(s, false)?),
+        NumberFormat::LatinUpper => Label::Single(parse_latin(s, true)?),
         NumberFormat::RomanUpper => Label::Single(parse_roman(s, true)?),
         NumberFormat::RomanLower => Label::Single(parse_roman(s, false)?),
         NumberFormat::Insert => {
-            let (base, n, _) = parse_insert(s)?;
-            Label::Insert { base, n }
+            let p = parse_insert_any(s)?;
+            Label::Insert {
+                base_format: p.base_format,
+                base: p.base,
+                n: p.n,
+            }
         }
         NumberFormat::Other => return Err(NumberError::Unsupported),
     })
@@ -346,7 +487,7 @@ pub fn next_label(format: NumberFormat, label: &Label) -> Result<Label, NumberEr
             }
             Label::Single(n + 1)
         }
-        (NumberFormat::LatinLower, Label::Single(n)) => {
+        (NumberFormat::LatinLower | NumberFormat::LatinUpper, Label::Single(n)) => {
             if *n >= LATIN_LEN {
                 return Err(NumberError::Overflow);
             }
@@ -364,7 +505,15 @@ pub fn next_label(format: NumberFormat, label: &Label) -> Result<Label, NumberEr
             }
             Label::Multi(p)
         }
-        (_, Label::Insert { base, n }) => Label::Insert {
+        (
+            _,
+            Label::Insert {
+                base_format,
+                base,
+                n,
+            },
+        ) => Label::Insert {
+            base_format: *base_format,
             base: base.clone(),
             n: inc(*n)?,
         },
@@ -387,7 +536,8 @@ fn counts_paragraphs(kind: CeKind) -> bool {
 }
 
 /// Номера абзацев внутри СЕ `parent`: `(id абзаца, номер с 1)`. Первый абзац — первый потомок
-/// вида `paragraph` самой СЕ (MODEL-6, п. 37); утратившие силу считаются (MODEL-4).
+/// вида `paragraph` самой СЕ (MODEL-6, п. 37). Утратившие силу считаются (MODEL-4, п. 47
+/// пп. 3), исключённые — нет (п. 47 пп. 3, пересчёт), в результат они не входят.
 /// Для преамбулы и прочих видов, не входящих в подсчёт, — пусто (MODEL-5).
 pub fn paragraph_numbers(parent: &Ce) -> Vec<(CeId, u32)> {
     if !counts_paragraphs(parent.kind) {
@@ -396,30 +546,26 @@ pub fn paragraph_numbers(parent: &Ce) -> Vec<(CeId, u32)> {
     parent
         .children
         .iter()
-        .filter(|c| c.kind == CeKind::Paragraph)
+        .filter(|c| c.kind == CeKind::Paragraph && c.status != CeStatus::Excluded)
         .zip(1u32..)
         .map(|(c, n)| (c.id, n))
         .collect()
 }
 
-/// Число абзацев СЕ.
+/// Число абзацев СЕ (без исключённых).
 pub fn count_paragraphs(parent: &Ce) -> usize {
     paragraph_numbers(parent).len()
 }
 
 /// Номера всех абзацев документа (основной текст): абзац → номер внутри своей СЕ.
-/// Абзацы преамбулы, колонтитулов, сносок, ячеек таблиц и абзацы прямо в корне `body`
-/// в карту не попадают.
+/// Абзацы преамбулы, колонтитулов, сносок, ячеек таблиц, исключённые и абзацы прямо в корне
+/// `body` в карту не попадают. Обход итеративный (глубина не ограничена стеком).
 pub fn document_paragraph_numbers(doc: &Document) -> BTreeMap<CeId, u32> {
-    fn rec(ce: &Ce, out: &mut BTreeMap<CeId, u32>) {
-        out.extend(paragraph_numbers(ce));
-        for c in &ce.children {
-            rec(c, out);
-        }
-    }
     let mut out = BTreeMap::new();
-    for ce in &doc.body {
-        rec(ce, &mut out);
+    let mut stack: Vec<&Ce> = doc.body.iter().collect();
+    while let Some(ce) = stack.pop() {
+        out.extend(paragraph_numbers(ce));
+        stack.extend(ce.children.iter());
     }
     out
 }
@@ -535,7 +681,7 @@ mod tests {
         assert_eq!(next_insert("5(1)").unwrap(), "5(2)");
         assert_eq!(next_insert("5¹").unwrap(), "5(2)");
         assert_eq!(next_insert("5(9)").unwrap(), "5(10)");
-        assert!(next_insert("x").is_err());
+        assert!(next_insert("ё").is_err());
     }
 
     #[test]
@@ -560,7 +706,13 @@ mod tests {
             rt(NumberFormat::RussianUpper, Label::Single(k));
             rt(NumberFormat::LatinLower, Label::Single(k.min(26 * 9)));
             rt(NumberFormat::DecimalMulti, Label::Multi(parts.clone()));
-            rt(NumberFormat::Insert, Label::Insert { base: parts.clone(), n: m });
+            rt(NumberFormat::Insert, Label::Insert { base_format: NumberFormat::DecimalMulti, base: parts.clone(), n: m });
+            rt(NumberFormat::LatinUpper, Label::Single(k.min(26 * 9)));
+            for (bf, bv) in [(NumberFormat::RussianLower, k), (NumberFormat::RussianUpper, k), (NumberFormat::LatinLower, k.min(26 * 9)), (NumberFormat::RomanUpper, n)] {
+                let s = format_insert_of(bf, &[bv], m, InsertStyle::Brackets).unwrap();
+                let p = parse_insert_with(bf, &s).unwrap();
+                prop_assert_eq!((p.base_format, p.base, p.n), (bf, vec![bv], m));
+            }
             let s = format_insert_styled(&parts, m, InsertStyle::Superscript).unwrap();
             prop_assert_eq!(parse_insert(&s).unwrap(), (parts, m, InsertStyle::Superscript));
         }
@@ -661,5 +813,158 @@ mod tests {
         assert_eq!(m.get(&pid), Some(&1));
         assert!(!m.contains_key(&pre_p));
         assert!(!m.contains_key(&loose_id));
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    use crate::{IdSource, SeqIds};
+
+    #[test]
+    fn letter_inserts_and_roman_inserts() {
+        assert_eq!(next_insert("а").unwrap(), "а(1)");
+        assert_eq!(next_insert("в(1)").unwrap(), "в(2)");
+        assert_eq!(next_insert("а¹").unwrap(), "а(2)");
+        assert_eq!(next_insert("IV").unwrap(), "IV(1)");
+        assert_eq!(next_insert("IV(1)").unwrap(), "IV(2)");
+        assert_eq!(next_insert("IV¹").unwrap(), "IV(2)");
+        let p = parse_insert_any("в(1)").unwrap();
+        assert_eq!(
+            (p.base_format, p.base.clone(), p.n),
+            (NumberFormat::RussianLower, vec![3], 1)
+        );
+        let p = parse_insert_any("IV¹").unwrap();
+        assert_eq!(p.base_format, NumberFormat::RomanUpper);
+        assert_eq!(p.style, InsertStyle::Superscript);
+        assert_eq!(
+            format_insert_of(
+                NumberFormat::RussianLower,
+                &[1],
+                1,
+                InsertStyle::Superscript
+            )
+            .unwrap(),
+            "а¹"
+        );
+        // Явный ряд снимает неоднозначность «i» (латиница) и «I» (римское).
+        let p = parse_insert_with(NumberFormat::RomanLower, "i(1)").unwrap();
+        assert_eq!(p.base, vec![1]);
+        let l = parse_label(NumberFormat::Insert, "в(1)").unwrap();
+        assert_eq!(format_label(NumberFormat::Insert, &l).unwrap(), "в(1)");
+        assert!(format_insert_of(NumberFormat::Insert, &[1], 1, InsertStyle::Brackets).is_err());
+        assert!(
+            format_insert_of(
+                NumberFormat::RussianLower,
+                &[1, 2],
+                1,
+                InsertStyle::Brackets
+            )
+            .is_err()
+        );
+        assert!(parse_insert_any("ё(1)").is_err());
+    }
+
+    #[test]
+    fn latin_upper_and_canonical_letters() {
+        assert_eq!(format_latin(2, true).unwrap(), "B");
+        assert_eq!(next_text(NumberFormat::LatinUpper, "Y").unwrap(), "Z");
+        assert_eq!(
+            next_text(NumberFormat::LatinUpper, "Z"),
+            Err(NumberError::Overflow)
+        );
+        assert_eq!(
+            next_text(NumberFormat::RussianUpper, "Я"),
+            Err(NumberError::Overflow)
+        );
+        for bad in ["\u{130}", "\u{212A}", "ß", "ǅ"] {
+            assert!(parse_latin(bad, true).is_err(), "{bad:?}");
+            assert!(parse_latin(bad, false).is_err(), "{bad:?}");
+            assert!(parse_russian(bad, true).is_err(), "{bad:?}");
+        }
+        assert_eq!(parse_russian("Я", true), Ok(29));
+    }
+
+    #[test]
+    fn multi_levels_limit() {
+        assert_eq!(parse_multi("1.2.3.4.5.6.7.8.9").unwrap().len(), 9);
+        assert_eq!(parse_multi("1.2.3.4.5.6.7.8.9.10"), Err(NumberError::Parse));
+        assert_eq!(format_multi(&[1; 10]), Err(NumberError::OutOfRange));
+        assert_eq!(parse_multi(&"1.".repeat(100_000)), Err(NumberError::Parse));
+        assert!(parse_russian(&"а".repeat(100_000), false).is_err());
+    }
+
+    #[test]
+    fn excluded_paragraphs_are_not_counted() {
+        let mut ids = SeqIds::new();
+        let a = Ce::paragraph(ids.next_id(), vec![]);
+        let mut b = Ce::paragraph(ids.next_id(), vec![]);
+        b.status = CeStatus::Excluded;
+        let mut r = Ce::paragraph(ids.next_id(), vec![]);
+        r.status = CeStatus::Repealed;
+        let c = Ce::paragraph(ids.next_id(), vec![]);
+        let (ia, ic, ir) = (a.id, c.id, r.id);
+        let pt = Ce::with_children(ids.next_id(), CeKind::Point, vec![a, b, r, c]);
+        assert_eq!(paragraph_numbers(&pt), vec![(ia, 1), (ir, 2), (ic, 3)]);
+    }
+
+    #[test]
+    fn document_map_section_point_subpoint_and_cells() {
+        let mut ids = SeqIds::new();
+        let mk = |ids: &mut SeqIds| Ce::paragraph(ids.next_id(), vec![]);
+        let (p1, p2, p3) = (mk(&mut ids), mk(&mut ids), mk(&mut ids));
+        let want = (p1.id, p2.id, p3.id);
+        let sub = Ce::with_children(ids.next_id(), CeKind::Subpoint, vec![p3]);
+        let pt = Ce::with_children(ids.next_id(), CeKind::Point, vec![p2, sub]);
+        let cell_p = mk(&mut ids);
+        let cell_id = cell_p.id;
+        let mut row = Ce::new(ids.next_id(), CeKind::TableRow);
+        row.cells = Some(vec![crate::Cell {
+            grid_span: 1,
+            v_merge: None,
+            content: vec![cell_p],
+        }]);
+        let table = Ce::with_children(ids.next_id(), CeKind::Table, vec![row]);
+        let sec = Ce::with_children(ids.next_id(), CeKind::Section, vec![p1, pt, table]);
+        let mut doc = Document::new();
+        doc.body = vec![sec];
+        let m = document_paragraph_numbers(&doc);
+        assert_eq!(m.get(&want.0), Some(&1));
+        assert_eq!(m.get(&want.1), Some(&1));
+        assert_eq!(m.get(&want.2), Some(&1));
+        assert!(!m.contains_key(&cell_id));
+        assert_eq!(m.len(), 3);
+    }
+
+    #[test]
+    fn parse_never_panics_all_formats() {
+        for s in [
+            "",
+            "İ",
+            "K",
+            "(",
+            ")",
+            "5(",
+            "¹",
+            "\u{0}",
+            "ёё",
+            "IV(1",
+            "аааааааааа",
+        ] {
+            for f in [
+                NumberFormat::Decimal,
+                NumberFormat::DecimalMulti,
+                NumberFormat::RussianLower,
+                NumberFormat::RussianUpper,
+                NumberFormat::LatinLower,
+                NumberFormat::LatinUpper,
+                NumberFormat::RomanUpper,
+                NumberFormat::RomanLower,
+                NumberFormat::Insert,
+                NumberFormat::Other,
+            ] {
+                let _ = parse_label(f, s);
+            }
+        }
     }
 }

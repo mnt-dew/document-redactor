@@ -54,7 +54,8 @@ fn multi_edges() {
     assert_eq!(format_multi(&[1, 0]), Err(NumberError::OutOfRange));
     assert_eq!(format_multi(&[7]).unwrap(), "7");
     assert_eq!(parse_multi("7"), Ok(vec![7]));
-    assert_eq!(parse_multi("1.2.3.4.5.6.7.8.9.10").unwrap().len(), 10);
+    assert_eq!(parse_multi("1.2.3.4.5.6.7.8.9").unwrap().len(), 9);
+    assert!(parse_multi("1.2.3.4.5.6.7.8.9.10").is_err()); // не более 9 уровней
     assert!(parse_multi("1. 2").is_err());
     assert!(parse_multi("1,2").is_err());
     assert!(parse_multi("1.0").is_err());
@@ -218,7 +219,6 @@ fn latin_overflow() {
 /// тот же текст. Турецкая «İ» (U+0130) и знак Кельвина «K» (U+212A) в нижнем регистре
 /// превращаются в «i» и «k» и ошибочно принимаются как верхний регистр.
 #[test]
-#[ignore = "S1-06: parse_latin(upper) принимает «İ» (U+0130) и «K» (U+212A) как «I»/«K»: проверка регистра сравнивает с to_lowercase, а не с каноническим видом"]
 fn latin_upper_parse_is_canonical_only() {
     for bad in ["\u{130}", "\u{212A}"] {
         assert!(
@@ -406,7 +406,7 @@ fn insert_zero_and_overflow() {
     assert_eq!(next_insert("5(4294967294)").unwrap(), "5(4294967295)");
     assert_eq!(next_insert(""), Err(NumberError::Parse));
     assert_eq!(next_insert("5(1)(1)"), Err(NumberError::Parse));
-    assert_eq!(next_insert("а"), Err(NumberError::Parse));
+    assert_eq!(next_insert("а").unwrap(), "а(1)");
 }
 
 #[test]
@@ -422,12 +422,14 @@ fn insert_u32_superscript_overflow() {
 #[test]
 fn insert_next_label_through_formats() {
     let l = Label::Insert {
+        base_format: NumberFormat::DecimalMulti,
         base: vec![5],
         n: 1,
     };
     assert_eq!(
         next_label(NumberFormat::Insert, &l),
         Ok(Label::Insert {
+            base_format: NumberFormat::DecimalMulti,
             base: vec![5],
             n: 2
         })
@@ -436,6 +438,7 @@ fn insert_next_label_through_formats() {
         next_label(
             NumberFormat::Insert,
             &Label::Insert {
+                base_format: NumberFormat::DecimalMulti,
                 base: vec![5],
                 n: u32::MAX
             }
@@ -443,7 +446,14 @@ fn insert_next_label_through_formats() {
         Err(NumberError::OutOfRange)
     );
     assert_eq!(
-        next_label(NumberFormat::Insert, &Label::Insert { base: vec![], n: 1 }),
+        next_label(
+            NumberFormat::Insert,
+            &Label::Insert {
+                base_format: NumberFormat::DecimalMulti,
+                base: vec![],
+                n: 1
+            }
+        ),
         Err(NumberError::OutOfRange)
     );
     assert_eq!(next_text(NumberFormat::Insert, "5(1)").unwrap(), "5(2)");
@@ -462,6 +472,7 @@ fn label_format_mismatch_matrix() {
     let single = Label::Single(1);
     let multi = Label::Multi(vec![1, 2]);
     let ins = Label::Insert {
+        base_format: NumberFormat::DecimalMulti,
         base: vec![1],
         n: 1,
     };
@@ -636,7 +647,7 @@ fn paragraphs_after_subpoints_continue_numbering() {
 }
 
 #[test]
-fn repealed_and_excluded_are_counted_including_nested() {
+fn repealed_counted_excluded_not_including_nested() {
     let mut ids = SeqIds::new();
     let mut a = p(&mut ids);
     a.status = CeStatus::Repealed;
@@ -650,14 +661,14 @@ fn repealed_and_excluded_are_counted_including_nested() {
     let mut pt = node(CeKind::Point, vec![a, b, sub, c], &mut ids);
     pt.status = CeStatus::Repealed;
     let nums = paragraph_numbers(&pt);
-    assert_eq!(nums.len(), 3);
-    assert_eq!(nums[2], (ic, 3));
+    assert_eq!(nums.len(), 2); // исключённый b не считается (п. 47 пп. 3)
+    assert_eq!(nums[1], (ic, 2));
     // абзацы внутри утратившего силу подпункта нумеруются с 1 по-своему
     assert_eq!(count_paragraphs(&pt.children[2]), 2);
     let mut doc = Document::new();
     doc.body = vec![pt];
     let m = document_paragraph_numbers(&doc);
-    assert_eq!(m.len(), 5);
+    assert_eq!(m.len(), 4);
     assert_eq!(m.values().filter(|&&n| n == 1).count(), 2);
 }
 
