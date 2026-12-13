@@ -7,11 +7,13 @@ use std::fmt;
 
 use unicode_normalization::is_nfc;
 
-use crate::ce::{Ce, CeKind, CeNumber, NumberFormat, VMerge};
-use crate::document::{Document, MAX_PAGE_SIDE, Part};
+use crate::card::DocumentCard;
+use crate::ce::{Ce, CeKind, CeNumber, DocRef, NumberFormat, VMerge};
+use crate::document::{Document, MAX_PAGE_SIDE, Orientation, PageSetup, Part};
 use crate::ids::{AssetId, CeId};
-use crate::inline::{Inline, same_format};
+use crate::inline::{FieldKind, Inline, same_format};
 use crate::props::{Emu, LineRule, ParagraphProps, RunProps, mm};
+use crate::style::{StyleKind, StyleProfile};
 
 /// Предельная вложенность `section` в `section` (ADR-0006, таблица инвариантов).
 pub const MAX_SECTION_DEPTH: u32 = 4;
@@ -121,6 +123,24 @@ pub enum Rule {
     LinkSchemeInvalid,
     /// `ceRef` на несуществующую СЕ (или на сноску).
     CeRefUnknown,
+    /// Дата не в форме `yyyy-mm-dd` или не существует в календаре.
+    DateInvalid,
+    /// Стиль не найден в профиле оформления.
+    StyleUnknown,
+    /// Вид стиля не подходит: у СЕ — не стиль абзаца, у фрагмента текста — не стиль символа.
+    StyleKindMismatch,
+    /// `based_on` указывает на несуществующий стиль или стиль другого вида либо образует цикл.
+    BasedOnInvalid,
+    /// Стиль символа содержит свойства абзаца.
+    CharStyleHasParagraphProps,
+    /// `formatVersion` части не равен текущей версии формата.
+    FormatVersionInvalid,
+    /// Идентификатор документа в `DocRef` не вида `[A-Za-z0-9_-]{1,64}`.
+    DocRefInvalid,
+    /// Код поля (`instruction`) у поля не вида `other`.
+    FieldInstructionMismatch,
+    /// Ориентация страницы не согласована с шириной и высотой.
+    OrientationMismatch,
 }
 
 /// Нарушение инварианта: правило и СЕ, где оно найдено (если применимо).
@@ -161,6 +181,28 @@ struct Validator {
 }
 
 impl Validator {
+    /// Проверяющий без дерева: для профиля и карточки.
+    fn standalone() -> Self {
+        Self {
+            errors: Vec::new(),
+            footnote_refs: BTreeMap::new(),
+            ref_holders: Vec::new(),
+            ce_ref_holders: Vec::new(),
+        }
+    }
+
+    fn finish(self) -> Result<(), Vec<Invariant>> {
+        if self.errors.is_empty() {
+            Ok(())
+        } else {
+            Err(self.errors)
+        }
+    }
+
+    fn push(&mut self, rule: Rule, at: Option<CeId>) {
+        self.errors.push(Invariant { rule, ce: at });
+    }
+
     fn err(&mut self, rule: Rule, ce: &Ce) {
         self.errors.push(Invariant {
             rule,
@@ -352,17 +394,22 @@ impl Validator {
         if ce.width.is_some_and(|w| w > MAX_LENGTH) {
             self.err(Rule::PropsOutOfRange, ce);
         }
-        self.para_props(ce, &ce.props);
+        self.para_props(Some(ce.id), &ce.props);
         if let Some(d) = &ce.changed_by {
-            self.text(ce, &d.label);
-        }
-        if let Some(m) = &ce.props.list_marker {
-            self.text(ce, m);
+            self.doc_ref(Some(ce.id), d);
         }
     }
 
+    /// Ссылка на документ: идентификатор и подпись.
+    fn doc_ref(&mut self, at: Option<CeId>, d: &DocRef) {
+        if !doc_id_valid(&d.doc_id) {
+            self.push(Rule::DocRefInvalid, at);
+        }
+        self.text(at, &d.label);
+    }
+
     /// Диапазоны прямого форматирования абзаца.
-    fn para_props(&mut self, ce: &Ce, p: &ParagraphProps) {
+    fn para_props(&mut self, at: Option<CeId>, p: &ParagraphProps) {
         let abs_ok =
             |v: Option<Emu>| v.is_none_or(|v| v.unsigned_abs() <= MAX_LENGTH.unsigned_abs());
         let pos_ok = |v: Option<Emu>| v.is_none_or(|v| (0..=MAX_LENGTH).contains(&v));
@@ -377,7 +424,10 @@ impl Validator {
             && pos_ok(p.space_after)
             && line_ok)
         {
-            self.err(Rule::PropsOutOfRange, ce);
+            self.push(Rule::PropsOutOfRange, at);
+        }
+        if let Some(m) = &p.list_marker {
+            self.text(at, m);
         }
     }
 
@@ -385,7 +435,7 @@ impl Validator {
         if n.text.is_empty() {
             self.err(Rule::NumberEmpty, ce);
         }
-        self.text(ce, &n.text);
+        self.text(Some(ce.id), &n.text);
         if n.insert_style.is_some() && n.format != NumberFormat::Insert {
             self.err(Rule::InsertStyleWithoutInsert, ce);
         }
@@ -414,35 +464,33 @@ impl Validator {
             self.err(Rule::NumberTextInvalid, ce);
         }
         if let Some(r) = &n.run_props {
-            self.run_props(ce, r);
+            self.run_props(Some(ce.id), r);
         }
     }
 
-    fn run_props(&mut self, ce: &Ce, r: &RunProps) {
+    fn run_props(&mut self, at: Option<CeId>, r: &RunProps) {
         if let Some(c) = &r.color
-            && !(c.len() == 6
-                && c.bytes()
-                    .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b)))
+            && !color_valid(c)
         {
-            self.err(Rule::ColorInvalid, ce);
+            self.push(Rule::ColorInvalid, at);
         }
         if let Some(f) = &r.font {
-            self.text(ce, f);
+            self.text(at, f);
         }
         if r.size.is_some_and(|s| !(1..=MAX_FONT_SIZE).contains(&s)) {
-            self.err(Rule::PropsOutOfRange, ce);
+            self.push(Rule::PropsOutOfRange, at);
         }
     }
 
     /// Текст: NFC и символы XML 1.0 без управляющих (ADR-0006 п. 7).
-    fn text(&mut self, ce: &Ce, s: &str) {
+    fn text(&mut self, at: Option<CeId>, s: &str) {
         if s.chars().any(|c| {
             c < ' ' || ('\u{7F}'..='\u{9F}').contains(&c) || c == '\u{FFFE}' || c == '\u{FFFF}'
         }) {
-            self.err(Rule::TextInvalidChar, ce);
+            self.push(Rule::TextInvalidChar, at);
         }
         if !is_nfc(s) {
-            self.err(Rule::TextNotNfc, ce);
+            self.push(Rule::TextNotNfc, at);
         }
     }
 
@@ -456,10 +504,10 @@ impl Validator {
                     if text.is_empty() || prev.is_some_and(|p| same_format(p, item)) {
                         self.err(Rule::InlineNotCanonical, ce);
                     }
-                    self.text(ce, text);
-                    self.run_props(ce, marks);
+                    self.text(Some(ce.id), text);
+                    self.run_props(Some(ce.id), marks);
                     if let Some(l) = link {
-                        self.text(ce, l);
+                        self.text(Some(ce.id), l);
                         if !link_allowed(l) {
                             self.err(Rule::LinkSchemeInvalid, ce);
                         }
@@ -488,18 +536,22 @@ impl Validator {
                         self.err(Rule::PropsOutOfRange, ce);
                     }
                     if let Some(a) = alt {
-                        self.text(ce, a);
+                        self.text(Some(ce.id), a);
                     }
                 }
                 Inline::Field {
+                    kind,
                     instruction,
                     result,
-                    ..
                 } => {
                     if let Some(i) = instruction {
-                        self.text(ce, i);
+                        self.text(Some(ce.id), i);
+                        // Код поля хранится только у `other` (ADR-0006 п. 4).
+                        if *kind != FieldKind::Other {
+                            self.err(Rule::FieldInstructionMismatch, ce);
+                        }
                     }
-                    self.text(ce, result);
+                    self.text(Some(ce.id), result);
                 }
                 Inline::CeRef { id } => self.ce_ref_holders.push((ce.id, *id)),
                 Inline::LineBreak | Inline::PageBreak | Inline::Tab => {}
@@ -695,6 +747,11 @@ impl Document {
                     rule: Rule::PageInvalid,
                     ce: Some(s.starts_at),
                 });
+            } else if !s.page.orientation_matches() {
+                errors.push(Invariant {
+                    rule: Rule::OrientationMismatch,
+                    ce: Some(s.starts_at),
+                });
             }
             for id in s.headers.iter().chain(s.footers.iter()) {
                 if !self.headers_footers.contains_key(id) {
@@ -728,7 +785,7 @@ fn link_allowed(l: &str) -> bool {
 }
 
 /// `<sha256, 64 символа [0-9a-f]>.<расширение [a-z0-9]{1,5}>` (ADR-0007 п. 1).
-fn asset_id_valid(a: &AssetId) -> bool {
+pub(crate) fn asset_id_valid(a: &AssetId) -> bool {
     let Some((hash, ext)) = a.as_str().split_once('.') else {
         return false;
     };
@@ -740,4 +797,192 @@ fn asset_id_valid(a: &AssetId) -> bool {
         && ext
             .bytes()
             .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+}
+
+/// Идентификатор документа в `DocRef`: `[A-Za-z0-9_-]{1,64}`. Он станет именем каталога
+/// `refs/<docId>/` хранилища (ТЗ 5.5), поэтому в нём нет разделителей путей и точек.
+fn doc_id_valid(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Цвет `RRGGBB` (заглавные шестнадцатеричные цифры).
+fn color_valid(c: &str) -> bool {
+    c.len() == 6
+        && c.bytes()
+            .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+}
+
+/// Дата `yyyy-mm-dd`: четыре цифры года (не 0000), существующий день по григорианскому
+/// календарю.
+fn date_valid(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let num = |r: std::ops::Range<usize>| -> Option<u32> {
+        let part = b.get(r)?;
+        if !part.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        part.iter().try_fold(0u32, |a, d| {
+            a.checked_mul(10)?.checked_add(u32::from(d - b'0'))
+        })
+    };
+    let (Some(y), Some(m), Some(d)) = (num(0..4), num(5..7), num(8..10)) else {
+        return false;
+    };
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let days = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    y >= 1 && (1..=days).contains(&d)
+}
+
+impl PageSetup {
+    /// Ориентация согласована с размерами: книжная — не шире, чем высока; альбомная — не уже
+    /// (квадрат допустим в обеих).
+    pub fn orientation_matches(&self) -> bool {
+        match self.orientation {
+            Orientation::Portrait => self.width <= self.height,
+            Orientation::Landscape => self.width >= self.height,
+        }
+    }
+}
+
+impl Document {
+    /// Проверка ссылок на стили профиля: `Ce.style` — стиль абзаца, `Inline::Text.style` —
+    /// стиль символа (ADR-0006 п. 5). Вызывается вместе с [`Document::validate`] при чтении
+    /// `.rdk` (`RdkFile::validate`).
+    pub fn validate_styles(&self, profile: &StyleProfile) -> Result<(), Vec<Invariant>> {
+        let mut errors = Vec::new();
+        let mut check = |id: &crate::ids::StyleId, want: StyleKind, at: CeId| {
+            let rule = match profile.styles.get(id) {
+                None => Some(Rule::StyleUnknown),
+                Some(s) if s.kind != want => Some(Rule::StyleKindMismatch),
+                Some(_) => None,
+            };
+            if let Some(rule) = rule {
+                errors.push(Invariant { rule, ce: Some(at) });
+            }
+        };
+        self.walk(&mut |ce, _| {
+            if let Some(s) = &ce.style {
+                check(s, StyleKind::Paragraph, ce.id);
+            }
+            for inl in ce.heading.iter().chain(ce.content.iter()).flatten() {
+                if let Inline::Text { style: Some(s), .. } = inl {
+                    check(s, StyleKind::Character, ce.id);
+                }
+            }
+        });
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+impl StyleProfile {
+    /// Проверка профиля оформления: страница и ориентация, диапазоны свойств, NFC и допустимые
+    /// символы в строках, `color` — `RRGGBB`, `based_on` — на существующий стиль того же вида
+    /// без циклов, стиль символа без свойств абзаца.
+    pub fn validate(&self) -> Result<(), Vec<Invariant>> {
+        let mut v = Validator::standalone();
+        if !self.page.is_valid() {
+            v.push(Rule::PageInvalid, None);
+        } else if !self.page.orientation_matches() {
+            v.push(Rule::OrientationMismatch, None);
+        }
+        v.para_props(None, &self.paragraph_defaults);
+        v.run_props(None, &self.run_defaults);
+        for (id, s) in &self.styles {
+            v.text(None, id.as_str());
+            v.text(None, &s.name);
+            v.para_props(None, &s.paragraph);
+            v.run_props(None, &s.run);
+            if s.kind == StyleKind::Character && !s.paragraph.is_empty() {
+                v.push(Rule::CharStyleHasParagraphProps, None);
+            }
+            if let Some(b) = &s.based_on {
+                match self.styles.get(b) {
+                    Some(base) if base.kind == s.kind => {}
+                    _ => v.push(Rule::BasedOnInvalid, None),
+                }
+                // Цикл: цепочка от стиля возвращается к нему же (или не кончается).
+                let mut cur = Some(b);
+                let mut steps = 0usize;
+                while let Some(c) = cur {
+                    if c == id || steps > self.styles.len() {
+                        v.push(Rule::BasedOnInvalid, None);
+                        break;
+                    }
+                    steps += 1;
+                    cur = self.styles.get(c).and_then(|x| x.based_on.as_ref());
+                }
+            }
+        }
+        v.finish()
+    }
+}
+
+impl DocumentCard {
+    /// Проверка карточки: NFC и допустимые символы во всех строках, даты `yyyy-mm-dd`,
+    /// идентификаторы документов в связях.
+    pub fn validate(&self) -> Result<(), Vec<Invariant>> {
+        let mut v = Validator::standalone();
+        v.text(None, &self.title);
+        for s in [&self.number, &self.place, &self.responsible]
+            .into_iter()
+            .flatten()
+        {
+            v.text(None, s);
+        }
+        for d in [&self.date, &self.in_force_from, &self.valid_until]
+            .into_iter()
+            .flatten()
+        {
+            if !date_valid(d) {
+                v.push(Rule::DateInvalid, None);
+            }
+        }
+        for t in &self.tags {
+            v.text(None, t);
+        }
+        for p in &self.parties {
+            for s in [
+                &p.role,
+                &p.name,
+                &p.representative,
+                &p.basis,
+                &p.id_document,
+                &p.ogrn,
+                &p.inn,
+                &p.kpp,
+                &p.address,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                v.text(None, s);
+            }
+        }
+        let links = &self.links;
+        for d in links
+            .amends
+            .iter()
+            .chain(&links.amended_by)
+            .chain(&links.refers_to)
+        {
+            v.doc_ref(None, d);
+        }
+        v.finish()
+    }
 }
