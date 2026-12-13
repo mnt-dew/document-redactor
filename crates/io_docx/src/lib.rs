@@ -2,13 +2,15 @@
 //!
 //! Требования: IO-1, IO-2, IO-6, IO-7, SHELL-4.
 //!
-//! Сейчас: пакет OPC, безопасное чтение XML (S1-10), стили и форматирование (S1-11). Содержимое
-//! документа (S1-12…S1-14) и экспорт (S1-20) — следующие задачи. Модуль не зависит от Tauri и UI
+//! Сейчас: пакет OPC, безопасное чтение XML (S1-10), стили и форматирование (S1-11), отрисовщик
+//! нумерации (S1-12). Содержимое документа (S1-13, S1-14) и экспорт (S1-20) — следующие задачи.
+//! Модуль не зависит от Tauri и UI
 //! (ТЗ 4.4).
 #![forbid(unsafe_code)]
 
 pub mod compat;
 pub mod error;
+pub mod numbering;
 pub mod opc;
 pub mod props;
 pub mod styles;
@@ -16,6 +18,10 @@ pub mod xml;
 
 pub use compat::read_compat;
 pub use error::{DocxError, OpcProblem, UnsupportedFormat, XmlError};
+pub use numbering::{
+    AutoNumber, Numbering, NumberingRenderer, NumberingWarning, NumberingWarningCode, ParagraphNum,
+    Suff, read_numbering,
+};
 pub use opc::{OpcWarning, Package, Relationship, Target};
 pub use props::{
     NumRef, ParsedPPr, ParsedRPr, PropsReport, ThemeFonts, read_ppr, read_rpr, read_theme_fonts,
