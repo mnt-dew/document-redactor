@@ -1,0 +1,14 @@
+---
+source: crates/io_docx/tests/styles.rs
+expression: out
+---
+defaults p: ParagraphProps { align: Some(Justify), indent_left: None, indent_right: None, first_line: None, space_before: None, space_after: Some(0), line_spacing: Some(LineSpacing { rule: Auto, value: 240 }), keep_next: None, keep_lines: None, page_break_before: None, widow_control: None, list_marker: None }
+defaults r: RunProps { bold: None, italic: None, underline: None, strike: None, vert_align: None, font: Some("Times New Roman"), size: Some(28), color: None, highlight: None, hidden: None }
+normal: ResolvedParagraph { align: Justify, indent_left: 0, indent_right: 0, first_line: 0, space_before: 0, space_after: 0, line_spacing: LineSpacing { rule: Auto, value: 240 }, keep_next: false, keep_lines: false, page_break_before: false, widow_control: true, list_marker: None }
+normal: ResolvedRun { bold: false, italic: false, underline: None, strike: false, vert_align: Baseline, font: "Times New Roman", size: 28, color: None, highlight: None, hidden: false }
+point: ResolvedParagraph { align: Justify, indent_left: 0, indent_right: -6350, first_line: 450215, space_before: 76200, space_after: 38100, line_spacing: LineSpacing { rule: Auto, value: 360 }, keep_next: true, keep_lines: false, page_break_before: false, widow_control: true, list_marker: None }
+point: ResolvedRun { bold: true, italic: false, underline: None, strike: false, vert_align: Baseline, font: "Times New Roman", size: 28, color: Some("1F497D"), highlight: None, hidden: false }
+sectionHeading: ResolvedParagraph { align: Center, indent_left: 0, indent_right: -6350, first_line: 0, space_before: 76200, space_after: 38100, line_spacing: LineSpacing { rule: Auto, value: 360 }, keep_next: true, keep_lines: false, page_break_before: false, widow_control: true, list_marker: None }
+sectionHeading: ResolvedRun { bold: false, italic: false, underline: None, strike: false, vert_align: Baseline, font: "Times New Roman", size: 28, color: Some("1F497D"), highlight: None, hidden: false }
+Custom: ResolvedParagraph { align: Justify, indent_left: 720090, indent_right: 0, first_line: -360045, space_before: 0, space_after: 0, line_spacing: LineSpacing { rule: Exact, value: 254000 }, keep_next: false, keep_lines: false, page_break_before: false, widow_control: true, list_marker: None }
+Custom: ResolvedRun { bold: false, italic: true, underline: Single, strike: false, vert_align: Superscript, font: "Arial", size: 20, color: None, highlight: Yellow, hidden: false }

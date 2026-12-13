@@ -2566,6 +2566,7 @@ name = "rdk-io-docx"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "insta",
  "quick-xml",
  "rdk-model",
  "thiserror 2.0.21",

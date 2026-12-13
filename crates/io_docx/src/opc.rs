@@ -472,3 +472,17 @@ fn percent_decode(s: &str) -> Option<String> {
     }
     String::from_utf8(out).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::percent_decode;
+
+    #[test]
+    fn percent_decode_strict_hex() {
+        // `%+A` — не шестнадцатеричная пара: не раскрывается, цель отвергается.
+        assert_eq!(percent_decode("%+A"), None);
+        assert_eq!(percent_decode("%A"), None);
+        assert_eq!(percent_decode("%zz"), None);
+        assert_eq!(percent_decode("a%20b").as_deref(), Some("a b"));
+    }
+}

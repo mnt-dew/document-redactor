@@ -303,3 +303,11 @@ fn namespace_declaration_errors() {
     );
     assert!(events(r#"<a xmlns:p="u" xmlns:q="v" p:x="1" q:x="2"/>"#).is_ok());
 }
+
+#[test]
+fn namespace_uri_longer_than_256_bytes_rejected() {
+    let ok = format!(r#"<a xmlns:p="{}"/>"#, "u".repeat(256));
+    assert!(events(&ok).is_ok());
+    let long = format!(r#"<a xmlns:p="{}"/>"#, "u".repeat(257));
+    assert_eq!(events(&long), Err(XmlError::AttributeTooLong));
+}
