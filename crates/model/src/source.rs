@@ -160,6 +160,9 @@ pub struct SourceFootnote {
     /// Идентификатор сноски; на неё указывает `Inline::FootnoteRef` в абзацах тела. Если у первого
     /// абзаца сноски есть закладка `_rdkf_…` — её UUID, иначе временный (`parser` назначит свой).
     pub id: CeId,
+    /// `id` временный (нет закладки `_rdkf_…`): `parser` обязан заменить его на постоянный UUID
+    /// сноски вместе со всеми `Inline::FootnoteRef` на неё.
+    pub temporary: bool,
     /// Абзацы и таблицы сноски.
     pub blocks: Vec<SourceBlock>,
 }

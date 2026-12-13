@@ -243,6 +243,16 @@ impl<'a> Package<'a> {
         decode_xml(&bytes).map_err(|e| DocxError::xml(e, &actual))
     }
 
+    /// Заявленный в архиве распакованный размер части, байт (недоверенный: проверка до чтения).
+    #[must_use]
+    pub fn part_size(&self, name: &str) -> Option<u64> {
+        let actual = self.actual(name).ok()?;
+        self.zip
+            .entries()
+            .find(|e| e.name == actual)
+            .map(|e| e.declared_size)
+    }
+
     /// Читает двоичную часть (изображение и т.п.) — не в бюджет XML.
     ///
     /// # Errors

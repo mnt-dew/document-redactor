@@ -155,8 +155,11 @@ fn deleted_reference_in_reject_and_accept_modes() {
     let d = Docx::new(&body).footnotes(&note(1, "н"));
     let acc = import_mode(&d, TrackedChanges::AcceptAll);
     assert!(acc.source.footnotes.is_empty());
-    // Потеря объяснена исправлением, лишнего предупреждения нет.
-    assert_eq!(codes(&acc), [C::TrackedChangesAccepted]);
+    // Сноска без ссылки пропала — об этом предупреждение.
+    assert_eq!(
+        codes(&acc),
+        [C::TrackedChangesAccepted, C::UnknownContentDropped]
+    );
     let rej = import_mode(&d, TrackedChanges::RejectAll);
     assert_eq!(rej.source.footnotes.len(), 1);
 }
@@ -510,12 +513,20 @@ fn size_and_pixel_limits() {
 }
 
 #[test]
-fn jpeg_markers_do_not_loop_on_garbage() {
+fn jpeg_without_size_is_rejected_and_garbage_before_sof_is_skipped() {
+    // Одни заполняющие байты и нулевая длина сегмента: размера нет — не принимается.
     let mut v = vec![0xFF, 0xD8, 0xFF];
     v.extend(std::iter::repeat_n(0xFF, 10_000));
-    assert!(sniff(&v).unwrap().pixels.is_none());
+    assert_eq!(sniff(&v), Err(ImageError::Unknown));
     let v2 = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x00, 1, 2, 3];
-    assert!(sniff(&v2).unwrap().pixels.is_none());
+    assert_eq!(sniff(&v2), Err(ImageError::Unknown));
+    // Мусор между сегментами и огромный SOF: отвергается по пикселям, а не пропускается.
+    let mut v3 = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0, 0];
+    v3.extend_from_slice(&[1, 2, 3, 4, 5]);
+    v3.extend_from_slice(&[
+        0xFF, 0xC0, 0x00, 0x11, 8, 0xEA, 0x60, 0xEA, 0x60, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1,
+    ]);
+    assert_eq!(sniff(&v3), Err(ImageError::TooManyPixels));
 }
 
 #[test]
@@ -689,4 +700,118 @@ fn must_understand_with_unknown_namespace_is_unsupported_format() {
     )
     .unwrap();
     assert_eq!(texts(&ok.source), ["а"]);
+}
+
+#[test]
+fn emf_and_wmf_sizes_come_from_headers() {
+    let mut e = emf();
+    e[8..12].copy_from_slice(&0i32.to_le_bytes());
+    e[16..20].copy_from_slice(&99i32.to_le_bytes());
+    e[20..24].copy_from_slice(&49i32.to_le_bytes());
+    assert_eq!(sniff(&e).unwrap().pixels, Some((100, 50)));
+    e[16..20].copy_from_slice(&200_000i32.to_le_bytes());
+    e[20..24].copy_from_slice(&200_000i32.to_le_bytes());
+    assert_eq!(sniff(&e), Err(ImageError::TooManyPixels));
+    // WMF: bbox 0..1440 × 0..720 при 1440 единиц на дюйм = 96 × 48 пикселей.
+    let mut w = wmf_placeable();
+    w[10..12].copy_from_slice(&1440i16.to_le_bytes());
+    w[12..14].copy_from_slice(&720i16.to_le_bytes());
+    w[14..16].copy_from_slice(&1440u16.to_le_bytes());
+    assert_eq!(sniff(&w).unwrap().pixels, Some((96, 48)));
+    assert_eq!(sniff(&wmf_plain()).unwrap().pixels, None);
+}
+
+#[test]
+fn reference_in_field_code_or_page_result_does_not_add_a_footnote() {
+    let body = format!(
+        r#"<w:p><w:fldSimple w:instr=" PAGE ">{}</w:fldSimple></w:p><w:p>{}</w:p>"#,
+        fref(1),
+        fref(2)
+    );
+    let notes = format!("{}{}", note(1, "в PAGE"), note(2, "обычная"));
+    let i = import(&Docx::new(&body).footnotes(&notes));
+    assert_eq!(i.source.footnotes.len(), 1);
+    assert_eq!(
+        common::plain(&paras(&i.source.footnotes[0].blocks)[0].content),
+        " обычная"
+    );
+    // Сноска из PAGE и нет ссылки: одно предупреждение.
+    assert_eq!(warn(&i, C::UnknownContentDropped), 1);
+}
+
+#[test]
+fn temporary_footnote_ids_are_marked_and_bookmark_is_not_left_on_the_paragraph() {
+    let id = UUID_F.replace('-', "");
+    let with = format!(
+        r#"<w:footnote w:id="3"><w:p><w:bookmarkStart w:id="5" w:name="_rdkf_{id}"/><w:r><w:t>текст</w:t></w:r></w:p></w:footnote>"#
+    );
+    let notes = format!("{with}{}", note(4, "без закладки"));
+    let i = import(&Docx::new(&format!("<w:p>{}{}</w:p>", fref(3), fref(4))).footnotes(&notes));
+    let (a, b) = (&i.source.footnotes[0], &i.source.footnotes[1]);
+    assert!(!a.temporary && b.temporary);
+    let p = paras(&a.blocks)[0];
+    assert!(p.id_hint.is_none() && p.kind_hint.is_none() && p.bookmarks.is_empty());
+}
+
+#[test]
+fn image_declared_over_the_limit_is_dropped_before_reading() {
+    // Случайные байты не сжимаются: запись в архиве больше 32 МБ.
+    let mut v = png(2, 2);
+    let mut x = 0x1234_5678_9abc_def0u64;
+    while v.len() < MAX_IMAGE_BYTES + 1024 {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    let body = format!("<w:p>{}</w:p>", drawing("rIdI", None, "", false, ""));
+    let i = import(&Docx::new(&body).image("rIdI", "big.png", &v));
+    assert!(i.assets.is_empty());
+    assert_eq!(warn(&i, C::ObjectDropped), 1);
+}
+
+#[test]
+fn must_understand_is_not_checked_in_unselected_alternate_branches() {
+    let body = |choice_req: &str| {
+        format!(
+            r#"<w:p><w:r><mc:AlternateContent><mc:Choice Requires="{choice_req}"><w:t mc:MustUnderstand="zz">а</w:t></mc:Choice><mc:Fallback><w:t>б</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>"#
+        )
+    };
+    let doc = |b: &str| {
+        format!(
+            r#"<w:document {} {} {} {} xmlns:zz="urn:unknown:ext"><w:body>{b}</w:body></w:document>"#,
+            common::W,
+            common::R,
+            common::MC,
+            common::W14
+        )
+    };
+    let d = Docx::default();
+    // Choice не принят (wps не понимаем): внутри него требование не проверяется.
+    let ok = read_docx(
+        &d.build_with_document(&doc(&body("wps"))),
+        &DocxReadOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(texts(&ok.source), ["б"]);
+    // Choice принят (w14): требование действует.
+    let bad = read_docx(
+        &d.build_with_document(&doc(&body("w14"))),
+        &DocxReadOptions::default(),
+    );
+    assert!(matches!(bad, Err(DocxError::Unsupported(_))));
+}
+
+#[test]
+fn headers_of_the_dropped_tail_section_are_not_read() {
+    // Последний абзац закрывает раздел; хвостовой sectPr без блоков отбрасывается вместе с
+    // его колонтитулами.
+    let body = format!(
+        r#"<w:p><w:pPr>{}</w:pPr><w:r><w:t>а</w:t></w:r></w:p>{}"#,
+        sect("", ""),
+        sect(r#"<w:headerReference w:type="default" r:id="rIdH"/>"#, "")
+    );
+    let i = import(&Docx::new(&body).hf("rIdH", "header", &p("шапка")));
+    assert_eq!(i.source.sections.len(), 1);
+    assert!(i.source.headers_footers.is_empty());
 }

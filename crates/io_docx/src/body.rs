@@ -38,7 +38,7 @@ use rdk_model::{
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 use crate::error::{ContentLimit, DocxError, XmlError};
-use crate::image::{ImageError, sniff};
+use crate::image::{ImageError, MAX_IMAGE_BYTES, sniff};
 use crate::mc::{MC_NS, read_alternate};
 use crate::numbering::{Numbering, NumberingRenderer, ParagraphNum, Suff};
 use crate::opc::{Package, Relationship, Target};
@@ -49,6 +49,7 @@ use crate::props::{
 use crate::styles::{ImportedStyles, normalize_style_id};
 use crate::warnings::Warnings;
 use crate::xml::{Element, XmlEvent, XmlReader};
+use rdk_model::container::ContainerError;
 
 /// Пространство имён формул Office Math.
 const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
@@ -161,6 +162,9 @@ struct Acc {
     bookmarks: Vec<RdkBookmark>,
     /// Сколько элементов содержимого создано в абзаце (предел памяти, ADR-0005 п. 5).
     count: usize,
+    /// Сноски, на которые в абзаце поставлены ссылки (концевая?): в документ попадают только те,
+    /// чья ссылка осталась в содержимом (не в коде поля и не в результате `PAGE`).
+    notes: Vec<(SourceFootnote, bool)>,
 }
 
 struct Frame {
@@ -260,7 +264,6 @@ struct Importer<'a, 'w, 'p> {
     assets: BTreeMap<AssetId, Asset>,
     img_cache: HashMap<String, Option<LoadedImage>>,
     /// В таблице удалены строки или ячейки (нужно поправить `vMerge`).
-    removed_in_table: bool,
     comments_part: bool,
     sections_out: Vec<SourceSection>,
 }
@@ -310,7 +313,6 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
             hf_by_part: HashMap::new(),
             assets: BTreeMap::new(),
             img_cache: HashMap::new(),
-            removed_in_table: false,
             comments_part: false,
             sections_out: Vec::new(),
         }
@@ -342,9 +344,8 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
         if self.comments_part && !self.warn.has(W::CommentsDropped) {
             self.warn.one(W::CommentsDropped);
         }
-        // Сноски без ссылки из тела пропадают; если в документе были исправления, это следствие
-        // удалённых ссылок и уже учтено в `trackedChanges…`.
-        if !self.note_defs.is_empty() && self.tracked == 0 {
+        // Сноски без ссылки из тела пропадают (в том числе с удалёнными ссылками).
+        if !self.note_defs.is_empty() {
             self.warn.add(
                 W::UnknownContentDropped,
                 u32::try_from(self.note_defs.len()).unwrap_or(u32::MAX),
@@ -477,7 +478,7 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
         for _ in 0..64 {
             self.synth = self.synth.saturating_add(1);
             if let Some(id) = CeId::parse(&format!("53594e46-0000-4000-8000-{:012x}", self.synth))
-                && !self.seen_ids.contains(&id)
+                && self.seen_ids.insert(id)
             {
                 return Some(id);
             }
@@ -544,12 +545,13 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
             } else {
                 s
             };
-            for (i, slot) in inherit.iter_mut().enumerate() {
-                if let Some(rid) = s.hf.get(i).and_then(Option::as_ref) {
-                    *slot = self.hf_index(rid)?;
-                }
-            }
+            // Колонтитулы — только у оставшихся разделов (пустой хвост отбрасывается).
             if start < n_blocks {
+                for (i, slot) in inherit.iter_mut().enumerate() {
+                    if let Some(rid) = s.hf.get(i).and_then(Option::as_ref) {
+                        *slot = self.hf_index(rid)?;
+                    }
+                }
                 out.push(SourceSection {
                     first_block: u32::try_from(start).unwrap_or(u32::MAX),
                     page: s.page(&self.base_page, &mut rep),
@@ -813,16 +815,13 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
             grid: Vec::new(),
             rows: Vec::new(),
         };
-        let outer_removed = std::mem::replace(&mut self.removed_in_table, false);
         self.table_children(r, &mut t, depth)?;
-        if std::mem::replace(&mut self.removed_in_table, outer_removed) {
-            fix_vmerge(&mut t);
-        }
         let before = t.rows.len();
         t.rows.retain(|r| !r.cells.is_empty());
         if t.rows.len() != before {
             self.warn.one(W::EmptyTableDropped);
         }
+        fix_vmerge(&mut t);
         // Сетка не уже самой широкой строки (Σ gridSpan ≤ число граф).
         let widest = t
             .rows
@@ -983,7 +982,6 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
         self.row_children(r, &mut row, depth, &mut dropped)?;
         if dropped {
             // Строка вставлена (отклонение) или удалена (принятие): её нет.
-            self.removed_in_table = true;
             return Ok(None);
         }
         // Σ `gridSpan` не больше предела; лишнее содержимое переносится в последнюю ячейку.
@@ -1128,7 +1126,6 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
         // Закладка `_rdk…` в ячейке привязывается только к абзацу этой же ячейки.
         self.drop_pending();
         if dropped {
-            self.removed_in_table = true;
             return Ok(None);
         }
         cell.content = content;
@@ -1256,6 +1253,24 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
             self.finish_field(&mut acc, false);
         }
         self.atoms += acc.count;
+        let present: HashSet<CeId> = acc
+            .out
+            .iter()
+            .filter_map(|i| match i {
+                Inline::FootnoteRef { id } => Some(*id),
+                _ => None,
+            })
+            .collect();
+        for (n, endnote) in std::mem::take(&mut acc.notes) {
+            if present.contains(&n.id) {
+                if endnote {
+                    self.warn.one(W::EndnotesAsFootnotes);
+                }
+                self.footnotes.push(n);
+            } else {
+                self.warn.one(W::UnknownContentDropped);
+            }
+        }
         Ok(RawPara {
             content: std::mem::take(&mut acc.out),
             bookmarks: acc.bookmarks,
@@ -1812,20 +1827,29 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
             }
             return Ok(c.clone());
         }
-        let res = if self.pkg.has_part(name) {
-            let bytes = self.pkg.read_binary_part(name)?;
-            match sniff(&bytes) {
-                Ok(info) => asset_id_for(&bytes, info.ext).map(|id| {
-                    self.assets
-                        .entry(id.clone())
-                        .or_insert_with(|| Asset::new(bytes));
-                    (id, info.pixels)
-                }),
-                Err(ImageError::Unknown | ImageError::TooLarge | ImageError::TooManyPixels) => None,
+        // Заявленный размер сверяется до чтения; повреждённые данные — потеря только картинки.
+        let declared_ok = self
+            .pkg
+            .part_size(name)
+            .is_some_and(|n| n <= MAX_IMAGE_BYTES as u64);
+        let bytes = if declared_ok {
+            match self.pkg.read_binary_part(name) {
+                Ok(b) => Some(b),
+                Err(DocxError::Container(ContainerError::Corrupted { .. })) => None,
+                Err(e) => return Err(e.into()),
             }
         } else {
             None
         };
+        let res = bytes.and_then(|bytes| match sniff(&bytes) {
+            Ok(info) => asset_id_for(&bytes, info.ext).map(|id| {
+                self.assets
+                    .entry(id.clone())
+                    .or_insert_with(|| Asset::new(bytes));
+                (id, info.pixels)
+            }),
+            Err(ImageError::Unknown | ImageError::TooLarge | ImageError::TooManyPixels) => None,
+        });
         if res.is_none() {
             self.warn.one(W::ObjectDropped);
         }
@@ -1845,23 +1869,35 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
             self.warn.one(W::UnknownContentDropped);
             return;
         };
-        // Закладка `_rdkf_…` на первом абзаце сноски — её UUID; иначе временный.
-        let hint = blocks.iter().find_map(|b| match b {
-            SourceBlock::Paragraph(p) => p
+        // Закладка `_rdkf_…` на первом абзаце сноски — UUID сноски (у абзаца её нет); иначе
+        // временный.
+        let mut blocks = blocks;
+        let mut hint = None;
+        if let Some(SourceBlock::Paragraph(p)) = blocks.first_mut()
+            && let Some(pos) = p
                 .bookmarks
                 .iter()
-                .find(|b| !b.duplicate && b.kind == Some(CeKind::Footnote))
-                .map(|b| b.id),
-            SourceBlock::Table(_) => None,
-        });
+                .position(|b| !b.duplicate && b.kind == Some(CeKind::Footnote))
+        {
+            hint = Some(p.bookmarks.remove(pos).id);
+            let last = p.bookmarks.iter().rev().find(|b| !b.duplicate).copied();
+            p.id_hint = last.map(|b| b.id);
+            let style_kind = p.style.as_ref().and_then(|s| kind_of_style(s.as_str()));
+            p.kind_hint = last.and_then(|b| b.kind).or(style_kind);
+        }
+        let temporary = hint.is_none();
         let Some(id) = hint.or_else(|| self.synth_id()) else {
             self.warn.one(W::UnknownContentDropped);
             return;
         };
-        if endnote {
-            self.warn.one(W::EndnotesAsFootnotes);
-        }
-        self.footnotes.push(SourceFootnote { id, blocks });
+        acc.notes.push((
+            SourceFootnote {
+                id,
+                temporary,
+                blocks,
+            },
+            endnote,
+        ));
         acc.push(Inline::FootnoteRef { id });
     }
 
@@ -2209,26 +2245,29 @@ fn cell_prop(e: &Element, span: &mut u16, vm: &mut Option<VMerge>, rep: &mut Pro
     }
 }
 
-/// После удаления строк и ячеек: продолжение объединения без начала становится началом.
+/// Продолжение вертикального объединения без начала (та же графа и ширина в строке выше, как
+/// `validate`: `VMergeOrphan`) становится началом. Линейно по числу ячеек.
 fn fix_vmerge(t: &mut SourceTable) {
-    let mut above: Vec<bool> = Vec::new();
+    let mut prev: Vec<(usize, u16)> = Vec::new();
     for row in &mut t.rows {
-        let mut next: Vec<bool> = Vec::new();
-        let mut col = 0usize;
+        let mut at = 0usize;
+        let mut j = 0usize;
+        let mut merged = Vec::new();
         for c in &mut row.cells {
-            let span = usize::from(c.grid_span).max(1);
-            if c.v_merge == Some(VMerge::Continue) && !above.get(col).copied().unwrap_or(false) {
-                c.v_merge = Some(VMerge::Restart);
+            if c.v_merge == Some(VMerge::Continue) {
+                while prev.get(j).is_some_and(|m| m.0 < at) {
+                    j += 1;
+                }
+                if prev.get(j) != Some(&(at, c.grid_span)) {
+                    c.v_merge = Some(VMerge::Restart);
+                }
             }
-            if next.len() < col + span {
-                next.resize(col + span, false);
+            if c.v_merge.is_some() {
+                merged.push((at, c.grid_span));
             }
-            for slot in next.iter_mut().skip(col).take(span) {
-                *slot = c.v_merge.is_some();
-            }
-            col += span;
+            at += usize::from(c.grid_span).max(1);
         }
-        above = next;
+        prev = merged;
     }
 }
 

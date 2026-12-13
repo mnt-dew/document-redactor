@@ -374,7 +374,8 @@ fn tc_pr_change_and_cell_merge_and_grid_change() {
         )
     };
     let (g, span, vm, n) = get(AcceptAll);
-    assert_eq!((g.len(), span, vm, n), (2, 2, Some(VMerge::Continue), 3));
+    // Продолжение без начала в строке выше становится началом.
+    assert_eq!((g.len(), span, vm, n), (2, 2, Some(VMerge::Restart), 3));
     let (g, span, vm, n) = get(RejectAll);
     assert_eq!((g.len(), span, vm, n), (3, 1, Some(VMerge::Restart), 3));
 }
@@ -465,4 +466,57 @@ fn dump_of_a_mixed_document_is_stable() {
     );
     let i = run(&Docx::new(&body), RejectAll);
     insta::assert_snapshot!("tracked_mixed_reject", dump(&i.source));
+}
+
+/// Правило `validate` (VMergeOrphan): продолжение объединения имеет в строке выше ячейку с
+/// объединением на той же графе и той же ширины.
+fn no_orphans(t: &rdk_model::SourceTable) -> bool {
+    let mut prev: Vec<(usize, u16)> = Vec::new();
+    for row in &t.rows {
+        let (mut at, mut merged) = (0usize, Vec::new());
+        for c in &row.cells {
+            if c.v_merge == Some(VMerge::Continue) && !prev.contains(&(at, c.grid_span)) {
+                return false;
+            }
+            if c.v_merge.is_some() {
+                merged.push((at, c.grid_span));
+            }
+            at += usize::from(c.grid_span);
+        }
+        prev = merged;
+    }
+    true
+}
+
+#[test]
+fn any_imported_table_has_no_orphan_vertical_merge() {
+    let c = |span: u8, vm: &str| {
+        let v = match vm {
+            "r" => r#"<w:vMerge w:val="restart"/>"#,
+            "c" => "<w:vMerge/>",
+            _ => "",
+        };
+        format!(
+            r#"<w:tc><w:tcPr><w:gridSpan w:val="{span}"/>{v}</w:tcPr>{}</w:tc>"#,
+            p("я")
+        )
+    };
+    // Продолжение в первой строке, другая ширина, другая графа, пустая строка между.
+    let rows = [
+        format!("<w:tr>{}{}</w:tr>", c(1, "c"), c(2, "r")),
+        format!("<w:tr>{}{}</w:tr>", c(2, "c"), c(1, "c")),
+        "<w:tr/>".to_owned(),
+        format!("<w:tr>{}{}</w:tr>", c(1, "c"), c(2, "c")),
+    ];
+    let body = format!(
+        r#"<w:tbl><w:tblGrid><w:gridCol w:w="1"/><w:gridCol w:w="1"/><w:gridCol w:w="1"/></w:tblGrid>{}</w:tbl>"#,
+        rows.concat()
+    );
+    for m in [Fail, AcceptAll, RejectAll] {
+        let i = run(&Docx::new(&body), m);
+        let SourceBlock::Table(t) = &i.source.blocks[0] else {
+            panic!()
+        };
+        assert!(no_orphans(t), "{m:?}");
+    }
 }

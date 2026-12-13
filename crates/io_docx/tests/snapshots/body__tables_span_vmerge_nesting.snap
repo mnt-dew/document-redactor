@@ -1,6 +1,5 @@
 ---
 source: crates/io_docx/tests/body.rs
-assertion_line: 167
 expression: dump(&i.source)
 ---
 T0 grid=[Some(1270000), Some(1905000), Some(2540000), None]

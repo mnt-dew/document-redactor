@@ -10,7 +10,7 @@ use rdk_model::{
 };
 
 use crate::body::{BodyEnv, TrackedChanges, read_content};
-use crate::compat::{read_compat, read_even_and_odd_headers};
+use crate::compat::read_settings;
 use crate::error::{DocxError, OpcProblem};
 use crate::numbering::{Numbering, read_numbering};
 use crate::opc::{Package, Target};
@@ -97,11 +97,10 @@ pub fn read_docx(bytes: &[u8], opts: &DocxReadOptions) -> Result<DocxImport, Doc
 
     // Параметры совместимости: нечитаемые `settings.xml` — значения по умолчанию.
     let (compat, even_odd) = match first_part(&mut pkg, &main, "settings")? {
-        Some(name) => match pkg.read_xml_part(&name).and_then(|xml| {
-            let c = read_compat(&xml).map_err(|e| DocxError::xml(e, &name))?;
-            let e = read_even_and_odd_headers(&xml).map_err(|e| DocxError::xml(e, &name))?;
-            Ok((c, e))
-        }) {
+        Some(name) => match pkg
+            .read_xml_part(&name)
+            .and_then(|xml| read_settings(&xml).map_err(|e| DocxError::xml(e, &name)))
+        {
             Ok(c) => c,
             Err(DocxError::Xml { .. }) => {
                 warn.one(W::PartUnreadable);

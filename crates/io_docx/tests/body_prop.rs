@@ -701,12 +701,16 @@ proptest! {
             }).concat()))
             .collect();
         prop_assert_eq!(got_notes, norm(&want_notes));
+        // Колонтитулы — только у оставшихся разделов: без блоков раздела нет.
+        prop_assert_eq!(i.source.headers_footers.len(), if want.is_empty() { 0 } else { 2 });
         let hf_text = |k: usize| nfc(&common::texts(&rdk_model::SourceDocument {
             blocks: i.source.headers_footers[k].blocks.clone(),
             ..Default::default()
         }).concat());
-        prop_assert_eq!(hf_text(0), nfc(&effective(&head)));
-        prop_assert_eq!(hf_text(1), nfc(&effective(&foot)));
+        if !want.is_empty() {
+            prop_assert_eq!(hf_text(0), nfc(&effective(&head)));
+            prop_assert_eq!(hf_text(1), nfc(&effective(&foot)));
+        }
         prop_assert!(all_text_nfc_and_clean(&i.source.blocks));
         // Предупреждения: по одному на код, порядок по коду.
         let codes: Vec<_> = i.warnings.iter().map(|w| w.code).collect();
@@ -723,5 +727,26 @@ proptest! {
         for f in &i.source.footnotes { collect(&f.blocks); }
         for h in &i.source.headers_footers { collect(&h.blocks); }
         prop_assert_eq!(idx.clone(), (0..u32::try_from(idx.len()).unwrap()).collect::<Vec<_>>());
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(256))]
+
+    /// `sniff` не паникует на произвольных и обрезанных байтах (с настоящими сигнатурами и без).
+    #[test]
+    fn sniff_never_panics(
+        head in prop::sample::select(vec![
+            &b""[..], &b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"[..], &b"\xFF\xD8\xFF"[..],
+            &b"GIF89a"[..], &b"BM"[..], &b"\xD7\xCD\xC6\x9A"[..], &b"\x01\0\0\0"[..],
+            &b"\x01\0\x09\0\0\x03"[..],
+        ]),
+        tail in prop::collection::vec(any::<u8>(), 0..200),
+        cut in 0usize..220,
+    ) {
+        let mut v = head.to_vec();
+        v.extend(tail);
+        v.truncate(cut.min(v.len()));
+        let _ = rdk_io_docx::image::sniff(&v);
     }
 }

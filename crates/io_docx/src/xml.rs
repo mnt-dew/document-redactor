@@ -210,6 +210,8 @@ pub struct XmlReader<'a> {
     root_seen: bool,
     strict: bool,
     removed: u32,
+    /// Проверять ли `mc:MustUnderstand` (выключено внутри непринятых веток `mc:AlternateContent`).
+    check_mu: bool,
 }
 
 impl<'a> XmlReader<'a> {
@@ -235,7 +237,13 @@ impl<'a> XmlReader<'a> {
             root_seen: false,
             strict: false,
             removed: 0,
+            check_mu: true,
         }
+    }
+
+    /// Включает и выключает проверку `mc:MustUnderstand` (для пропускаемых веток).
+    pub(crate) fn set_must_understand_check(&mut self, on: bool) {
+        self.check_mu = on;
     }
 
     /// Встречалось ли пространство имён Strict OOXML.
@@ -475,9 +483,10 @@ impl<'a> XmlReader<'a> {
             attrs.push(Attr { name, value: v });
         }
         // `mc:MustUnderstand` (ECMA-376 ч. 3, 10.1.4): непонятное пространство имён — отказ.
-        if let Some(list) = attrs
-            .iter()
-            .find(|a| &*a.name.ns == crate::mc::MC_NS && a.name.local == "MustUnderstand")
+        if self.check_mu
+            && let Some(list) = attrs
+                .iter()
+                .find(|a| &*a.name.ns == crate::mc::MC_NS && a.name.local == "MustUnderstand")
         {
             let ok = list.value.split_whitespace().all(|p| {
                 self.lookup_prefix(p)

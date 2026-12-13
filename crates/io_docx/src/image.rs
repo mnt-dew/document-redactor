@@ -50,22 +50,22 @@ fn le32(b: &[u8], i: usize) -> Option<u32> {
     ]))
 }
 
-/// Размеры JPEG по первому маркеру `SOFn`; `None` — маркера нет в разумных пределах.
+/// Размеры JPEG по первому маркеру `SOFn`; `None` — маркера нет.
 fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
     let mut i = 2usize;
     loop {
-        // Маркер: 0xFF, возможно, с заполняющими 0xFF.
-        while *b.get(i)? == 0xFF && *b.get(i + 1)? == 0xFF {
+        // Как libjpeg: мусорные байты до следующего 0xFF пропускаются, затем заполняющие 0xFF.
+        while *b.get(i)? != 0xFF {
             i += 1;
         }
-        if *b.get(i)? != 0xFF {
-            return None;
+        while *b.get(i)? == 0xFF {
+            i += 1;
         }
-        let m = *b.get(i + 1)?;
-        i += 2;
+        let m = *b.get(i)?;
+        i += 1;
         match m {
-            // Без длины: TEM, RSTn, SOI.
-            0x01 | 0xD0..=0xD8 => continue,
+            // Без длины: «0xFF 0x00» (набивка), TEM, RSTn, SOI.
+            0x00 | 0x01 | 0xD0..=0xD8 => continue,
             // Конец изображения и начало данных: размеры не встретились.
             0xD9 | 0xDA => return None,
             _ => {}
@@ -82,6 +82,32 @@ fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
         }
         i += seg;
     }
+}
+
+/// EMF: `rclBounds` заголовка (смещение 8, пиксели устройства, границы включительно).
+fn emf_size(b: &[u8]) -> Option<(u32, u32)> {
+    let v = |i| le32(b, i).map(|x| i64::from(x as i32));
+    let w = v(16)? - v(8)? + 1;
+    let h = v(20)? - v(12)? + 1;
+    Some((
+        u32::try_from(w).ok().filter(|x| *x > 0)?,
+        u32::try_from(h).ok().filter(|x| *x > 0)?,
+    ))
+}
+
+/// WMF с «placeable»-заголовком: `bbox` (смещение 6, i16) и единиц на дюйм (смещение 14) →
+/// пиксели при 96 dpi. Без такого заголовка размера нет.
+fn wmf_size(b: &[u8]) -> Option<(u32, u32)> {
+    if !b.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) {
+        return None;
+    }
+    let v = |i| le16(b, i).map(|x| i64::from(x as u16 as i16));
+    let inch = i64::from(le16(b, 14)?);
+    if inch == 0 {
+        return None;
+    }
+    let px = |a: i64, c: i64| u32::try_from(((c - a).abs() * 96 / inch).max(1)).ok();
+    Some((px(v(6)?, v(10)?)?, px(v(8)?, v(12)?)?))
 }
 
 /// Определяет формат по сигнатуре и проверяет лимиты.
@@ -107,7 +133,8 @@ pub fn sniff(bytes: &[u8]) -> Result<ImageInfo, ImageError> {
                 )),
             )
         } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-            ("jpg", jpeg_size(bytes))
+            // Размер обязателен: без него предел пикселей не проверить.
+            ("jpg", Some(jpeg_size(bytes).ok_or(unknown)?))
         } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
             (
                 "gif",
@@ -130,14 +157,14 @@ pub fn sniff(bytes: &[u8]) -> Result<ImageInfo, ImageError> {
             ("bmp", Some((w.ok_or(unknown)?, h.ok_or(unknown)?)))
         } else if le32(bytes, 0) == Some(1) && bytes.get(40..44) == Some(b" EMF".as_slice()) {
             // Первая запись EMF — заголовок (тип 1), сигнатура «EMF » по смещению 40.
-            ("emf", None)
+            ("emf", emf_size(bytes))
         } else if bytes.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A])
             || (matches!(le16(bytes, 0), Some(1 | 2))
                 && le16(bytes, 2) == Some(9)
                 && matches!(le16(bytes, 4), Some(0x0100 | 0x0300)))
         {
             // WMF: «placeable» с ключом 0x9AC6CDD7 либо обычный заголовок.
-            ("wmf", None)
+            ("wmf", wmf_size(bytes))
         } else {
             return Err(unknown);
         };

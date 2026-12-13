@@ -64,7 +64,11 @@ pub fn read_alternate<
                         }
                     }
                 } else {
-                    skip_subtree(r).map_err(E::from)?;
+                    // Непринятая ветка: `mc:MustUnderstand` внутри неё не проверяется.
+                    r.set_must_understand_check(false);
+                    let res = skip_subtree(r);
+                    r.set_must_understand_check(true);
+                    res.map_err(E::from)?;
                 }
             }
         }
