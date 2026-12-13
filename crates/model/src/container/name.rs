@@ -32,10 +32,15 @@ fn is_invisible(c: char) -> bool {
         | '\u{FEFF}')
 }
 
-/// Имя устройства Windows (CON, PRN, AUX, NUL, COM1–9, LPT1–9) в сегменте: в любом регистре и
+/// Имя устройства Windows (CON, PRN, AUX, NUL, COM0–9, LPT0–9) в сегменте: в любом регистре и
 /// с любым расширением (`nul.txt` тоже открывает устройство).
 fn is_windows_device(segment: &str) -> bool {
-    let stem = segment.split('.').next().unwrap_or_default();
+    // Завершающие пробелы Windows отбрасывает: `con .xml` — тоже устройство.
+    let stem = segment
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ');
     let up = stem.to_ascii_uppercase();
     if matches!(
         up.as_str(),
@@ -47,7 +52,7 @@ fn is_windows_device(segment: &str) -> bool {
         up.strip_prefix(p).is_some_and(|n| {
             matches!(
                 n,
-                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
             )
         })
     })
@@ -144,6 +149,9 @@ mod tests {
             "con",
             "word/NUL",
             "word/nul.txt",
+            "com0",
+            "LPT0.xml",
+            "con .xml",
             "Aux.tar.gz",
             "prn.xml",
             "COM1",
@@ -164,7 +172,6 @@ mod tests {
         for s in [
             "console.xml",
             "com10",
-            "com0",
             "lpt",
             "auxiliary/nul1",
             "a.b",

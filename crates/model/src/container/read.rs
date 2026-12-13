@@ -194,6 +194,8 @@ impl<'a> SafeZip<'a> {
         let data = self.bytes.get(start..end).ok_or_else(bad)?;
         let mut src = match e.method {
             RawMethod::Stored => Source::Stored(data),
+            // Пустой deflate-поток (`compressed_size == 0`) — незавершённый: отвергается как
+            // BadData. Осознанная строгость: писатели кладут минимум 2 байта (`03 00`).
             RawMethod::Deflated => Source::Deflated(DeflateDecoder::new(data)),
         };
 

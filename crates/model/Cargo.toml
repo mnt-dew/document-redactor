@@ -15,8 +15,8 @@ uuid = { version = "=1.29.3", default-features = false, features = ["std", "v4"]
 unicode-normalization = { version = "=0.1.26", default-features = false, features = ["std"] }
 # Типы TypeScript для контракта «ядро ↔ интерфейс» (ADR-0003 п. 1): только под feature `ts`.
 ts-rs = { workspace = true, optional = true }
-# Безопасный ZIP-контейнер `container` (S1-07, ADR-0005). flate2 — только чтобы включить
-# бэкенд miniz_oxide для zip (и для сборки тестовых «бомб»).
+# Безопасный ZIP-контейнер `container` (S1-07, ADR-0005). flate2 (miniz_oxide) — распаковщик
+# недоверенных записей при чтении и бэкенд zip при записи; zip — запись и перекрёстная сверка.
 thiserror = { workspace = true }
 zip = { workspace = true }
 flate2 = { workspace = true }
