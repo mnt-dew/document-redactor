@@ -136,7 +136,43 @@ deny = [
   { crate = "hickory-proto", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
   { crate = "trust-dns-resolver", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
   { crate = "trust-dns-proto", reason = "сеть — только в rdk-ai (SHELL-3); до этапа 9 запрещена везде" },
+
+  # --- ZIP и deflate (ADR-0005 п. 2, «Последствия»; S1-07) ---
+  # Одна реализация deflate на проект — miniz_oxide (через flate2 и zip с `deflate-flate2`).
+  # Второй deflate, C-код и методы сжатия кроме stored/deflate запрещены. `aes` пересматривается
+  # на этапе 8 (SEC-2: `aes-gcm`, тогда — `wrappers = ["aes-gcm"]`).
+  { crate = "zlib-rs", reason = "второй deflate (ADR-0005 п. 2): только miniz_oxide" },
+  { crate = "libz-sys", reason = "C-код zlib (ADR-0005 п. 2): только miniz_oxide" },
+  { crate = "libz-ng-sys", reason = "C-код zlib-ng (ADR-0005 п. 2): только miniz_oxide" },
+  { crate = "zopfli", reason = "второй deflate (ADR-0005 п. 2): только miniz_oxide" },
+  { crate = "bzip2", reason = "методы кроме stored/deflate не поддерживаются (ADR-0005 п. 2)" },
+  { crate = "bzip2-sys", reason = "методы кроме stored/deflate не поддерживаются (ADR-0005 п. 2)" },
+  { crate = "zstd", reason = "методы кроме stored/deflate не поддерживаются (ADR-0005 п. 2)" },
+  { crate = "zstd-sys", reason = "методы кроме stored/deflate не поддерживаются (ADR-0005 п. 2)" },
+  { crate = "lzma-rs", reason = "методы кроме stored/deflate не поддерживаются (ADR-0005 п. 2)" },
+  { crate = "lzma-rust2", reason = "методы кроме stored/deflate не поддерживаются (ADR-0005 п. 2)" },
+  { crate = "lzma-sys", reason = "методы кроме stored/deflate не поддерживаются (ADR-0005 п. 2)" },
+  { crate = "xz2", reason = "методы кроме stored/deflate не поддерживаются (ADR-0005 п. 2)" },
+  { crate = "deflate64", reason = "методы кроме stored/deflate не поддерживаются (ADR-0005 п. 2)" },
+  { crate = "ppmd-rust", reason = "методы кроме stored/deflate не поддерживаются (ADR-0005 п. 2)" },
+  { crate = "aes", reason = "шифрованные ZIP не поддерживаются (ADR-0005 п. 3); пересмотр — этап 8 (SEC-2)" },
 ]
+
+# zip: только `deflate-flate2` (ADR-0005 п. 2). Функции с zopfli, zlib-rs, шифрованием, временем
+# и прочими методами запрещены, даже если их включит транзитивная зависимость.
+[[bans.features]]
+crate = "zip"
+deny = [
+  "default", "deflate", "deflate-zopfli", "deflate-flate2-zlib", "deflate-flate2-zlib-ng",
+  "deflate-flate2-zlib-ng-compat", "deflate-flate2-zlib-rs", "aes-crypto", "legacy-zip", "bzip2",
+  "bzip2-rs", "deflate64", "lzma", "xz", "ppmd", "zstd", "zstd-rs", "time", "chrono", "jiff-02",
+  "jiff-1", "nt-time",
+]
+
+# flate2: только бэкенд miniz_oxide (`rust_backend`).
+[[bans.features]]
+crate = "flate2"
+deny = ["zlib", "zlib-default", "zlib-ng", "zlib-ng-compat", "zlib-rs", "cloudflare_zlib", "any_c_zlib"]
 
 # Сетевые модули в crates общего назначения. Сейчас ни один не включён (проверено для
 # обеих платформ). Включение где угодно, например транзитивно через новую зависимость, — ошибка.
