@@ -25,7 +25,7 @@ pub const W14: &str = r#"xmlns:w14="http://schemas.microsoft.com/office/word/201
 
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const CT: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="bmp" ContentType="image/bmp"/><Default Extension="emf" ContentType="image/x-emf"/><Default Extension="wmf" ContentType="image/x-wmf"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#;
 
 /// Части пакета DOCX.
 #[derive(Default, Clone)]
@@ -40,6 +40,10 @@ pub struct Docx {
     pub loose: Vec<(String, String)>,
     /// Дополнительные связи документа: `(id, type-суффикс, target, external)`.
     pub rels: Vec<(String, String, String, bool)>,
+    /// Части, на которые ведут связи документа: `(id, тип связи, имя в word/, содержимое)`.
+    pub parts: Vec<(String, String, String, Vec<u8>)>,
+    /// Связи частей: `(имя части в word/, внутренность Relationships)`.
+    pub part_rels: Vec<(String, String)>,
 }
 
 impl Docx {
@@ -67,6 +71,50 @@ impl Docx {
     pub fn link(mut self, id: &str, url: &str) -> Self {
         self.rels
             .push((id.to_owned(), "hyperlink".to_owned(), url.to_owned(), true));
+        self
+    }
+
+    /// Часть пакета со связью из документа (колонтитул, сноски, изображение).
+    pub fn part(mut self, id: &str, ty: &str, name: &str, data: &[u8]) -> Self {
+        self.parts
+            .push((id.to_owned(), ty.to_owned(), name.to_owned(), data.to_vec()));
+        self
+    }
+
+    /// `word/footnotes.xml` (корень и пространства имён добавляются).
+    pub fn footnotes(self, inner: &str) -> Self {
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><w:footnotes {W} {R} {MC} {W14}>{inner}</w:footnotes>"#
+        );
+        self.part("rIdFn", "footnotes", "footnotes.xml", xml.as_bytes())
+    }
+
+    /// `word/endnotes.xml`.
+    pub fn endnotes(self, inner: &str) -> Self {
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><w:endnotes {W} {R} {MC} {W14}>{inner}</w:endnotes>"#
+        );
+        self.part("rIdEn", "endnotes", "endnotes.xml", xml.as_bytes())
+    }
+
+    /// Колонтитул: `kind` — `header` или `footer`.
+    pub fn hf(self, id: &str, kind: &str, inner: &str) -> Self {
+        let root = if kind == "header" { "hdr" } else { "ftr" };
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><w:{root} {W} {R} {MC} {W14}>{inner}</w:{root}>"#
+        );
+        self.part(id, kind, &format!("{kind}-{id}.xml"), xml.as_bytes())
+    }
+
+    /// Изображение `word/media/<name>` со связью `id`.
+    pub fn image(self, id: &str, name: &str, data: &[u8]) -> Self {
+        self.part(id, "image", &format!("media/{name}"), data)
+    }
+
+    /// Связь части (`name` — имя части в `word/`), например изображение колонтитула.
+    pub fn part_rel(mut self, name: &str, rels_inner: &str) -> Self {
+        self.part_rels
+            .push((name.to_owned(), rels_inner.to_owned()));
         self
     }
 
@@ -115,6 +163,25 @@ impl Docx {
         if let Some((name, xml)) = &self.theme {
             rels += &format!(r#"<Relationship Id="rIdH" Type="{REL}/theme" Target="{name}"/>"#);
             parts.push((format!("word/{name}"), xml.clone().into_bytes()));
+        }
+        for (id, ty, name, data) in &self.parts {
+            rels += &format!(r#"<Relationship Id="{id}" Type="{REL}/{ty}" Target="{name}"/>"#);
+            parts.push((format!("word/{name}"), data.clone()));
+        }
+        for (name, inner) in &self.part_rels {
+            let (dir, file) = name.rsplit_once('/').unwrap_or(("", name));
+            let d = if dir.is_empty() {
+                "word".to_owned()
+            } else {
+                format!("word/{dir}")
+            };
+            parts.push((
+                format!("{d}/_rels/{file}.rels"),
+                format!(
+                    r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{inner}</Relationships>"#
+                )
+                .into_bytes(),
+            ));
         }
         for (n, x) in &self.loose {
             parts.push((n.clone(), x.clone().into_bytes()));
@@ -327,8 +394,29 @@ pub fn dump(d: &SourceDocument) -> String {
             s.break_kind
         );
     }
+    for s in &d.sections {
+        let (h, f) = (&s.headers, &s.footers);
+        if *h != Default::default() || *f != Default::default() {
+            let _ = writeln!(
+                out,
+                "SECTION first={} headers={:?}/{:?}/{:?} footers={:?}/{:?}/{:?}",
+                s.first_block, h.default, h.first, h.even, f.default, f.first, f.even
+            );
+        }
+    }
     if d.compat != rdk_model::LayoutCompat::default() {
         let _ = writeln!(out, "COMPAT {:?}", d.compat);
+    }
+    if d.even_and_odd_headers {
+        let _ = writeln!(out, "EVEN_AND_ODD_HEADERS");
+    }
+    for (i, f) in d.footnotes.iter().enumerate() {
+        let _ = writeln!(out, "FOOTNOTE {i} id={}", f.id);
+        blocks(&f.blocks, "  ", &mut out);
+    }
+    for (i, h) in d.headers_footers.iter().enumerate() {
+        let _ = writeln!(out, "HF {i}");
+        blocks(&h.blocks, "  ", &mut out);
     }
     out
 }

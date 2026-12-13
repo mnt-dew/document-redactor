@@ -453,9 +453,23 @@ const TAGS: &[&str] = &[
     "w:sym",
     "w:pgSz",
     "w:pgMar",
+    "w:footnoteReference",
+    "w:endnoteReference",
+    "w:pPrChange",
+    "w:rPrChange",
+    "w:tcPrChange",
+    "w:cellDel",
+    "w:cellMerge",
+    "w:tblGridChange",
+    "w:sectPrChange",
+    "w:headerReference",
+    "w:pict",
+    "w:object",
+    "w:moveFrom",
+    "w:moveTo",
 ];
 
-const ATTRS: &str = r#" w:val="7" w:id="1" w:w="3000" w:h="4000" w:name="_rdkp_0a1b2c3d111142228333444455556666" w:fldCharType="begin" w:char="F0B7" Requires="w14""#;
+const ATTRS: &str = r#" w:val="7" w:id="1" w:w="3000" w:h="4000" w:name="_rdkp_0a1b2c3d111142228333444455556666" w:fldCharType="begin" w:char="F0B7" Requires="w14" w:type="default" r:id="rIdH1" r:embed="rIdH1""#;
 
 fn wrap_document(body: &str) -> Vec<u8> {
     Docx::new("").build_with_document(&format!(
@@ -541,5 +555,173 @@ proptest! {
         }
         check_ok(&wrap_document(&format!("<w:p>{inner}</w:p>")))?;
         check_ok(&wrap_document(&format!("<w:tbl><w:tr><w:tc>{inner}</w:tc></w:tr></w:tbl>")))?;
+    }
+}
+
+// ---------- S1-14: сноски, колонтитулы, метка абзаца ----------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    None,
+    Ins,
+    Del,
+}
+
+#[derive(Debug, Clone)]
+struct NotePara {
+    text: String,
+    /// Текст в `w:ins`/`w:del` целиком.
+    wrap: Mark,
+    /// Исправление метки абзаца.
+    mark: Mark,
+    /// Сноска, на которую ссылается абзац (внутри обёртки).
+    note: Option<String>,
+}
+
+fn note_para() -> impl Strategy<Value = NotePara> {
+    let mark = || {
+        prop_oneof![
+            3 => Just(Mark::None),
+            1 => Just(Mark::Ins),
+            1 => Just(Mark::Del),
+        ]
+    };
+    (text(), mark(), mark(), prop::option::of(text())).prop_map(|(text, wrap, mark, note)| {
+        NotePara {
+            text,
+            wrap,
+            mark,
+            note,
+        }
+    })
+}
+
+fn kept_mark(m: Mark, mode: TrackedChanges) -> bool {
+    match (m, mode == TrackedChanges::RejectAll) {
+        (Mark::None, _) => true,
+        (Mark::Ins, rejected) => !rejected,
+        (Mark::Del, rejected) => rejected,
+    }
+}
+
+/// Абзац сливается со следующим: метка удалена (принятие) или вставлена (отклонение).
+fn merges(m: Mark, mode: TrackedChanges) -> bool {
+    match mode {
+        TrackedChanges::RejectAll => m == Mark::Ins,
+        _ => m == Mark::Del,
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(96))]
+
+    /// Текст абзацев, сносок и колонтитулов сохраняется в режимах `Fail`/`AcceptAll`/`RejectAll`
+    /// при исправлениях в тексте и в метке абзаца: абзацы с удалённой (при принятии) или
+    /// вставленной (при отклонении) меткой сливаются со следующим; сноски идут в порядке ссылок
+    /// и только на сохранившиеся ссылки.
+    #[test]
+    fn notes_headers_and_paragraph_marks_are_preserved(
+        paras in prop::collection::vec(note_para(), 0..7),
+        head in text(),
+        foot in text(),
+        mode in prop_oneof![
+            Just(TrackedChanges::Fail),
+            Just(TrackedChanges::AcceptAll),
+            Just(TrackedChanges::RejectAll)
+        ],
+    ) {
+        let mut body = String::new();
+        let mut notes = String::new();
+        for (i, p) in paras.iter().enumerate() {
+            let mark = match p.mark {
+                Mark::None => String::new(),
+                Mark::Ins => r#"<w:pPr><w:rPr><w:ins w:id="1" w:author="a"/></w:rPr></w:pPr>"#.into(),
+                Mark::Del => r#"<w:pPr><w:rPr><w:del w:id="1" w:author="a"/></w:rPr></w:pPr>"#.into(),
+            };
+            let tag = if p.wrap == Mark::Del { "delText" } else { "t" };
+            let mut inner = format!(
+                r#"<w:r><w:{tag} xml:space="preserve">{}</w:{tag}></w:r>"#,
+                esc(&p.text)
+            );
+            if p.note.is_some() {
+                inner += &format!(r#"<w:r><w:footnoteReference w:id="{}"/></w:r>"#, i + 1);
+            }
+            let inner = match p.wrap {
+                Mark::None => inner,
+                Mark::Ins => format!(r#"<w:ins w:id="2" w:author="a">{inner}</w:ins>"#),
+                Mark::Del => format!(r#"<w:del w:id="2" w:author="a">{inner}</w:del>"#),
+            };
+            body += &format!("<w:p>{mark}{inner}</w:p>");
+            if let Some(n) = &p.note {
+                notes += &format!(
+                    r#"<w:footnote w:id="{}"><w:p><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p></w:footnote>"#,
+                    i + 1,
+                    esc(n)
+                );
+            }
+        }
+        body += r#"<w:sectPr><w:headerReference w:type="default" r:id="rIdH"/><w:footerReference w:type="default" r:id="rIdF"/></w:sectPr>"#;
+        let hp = |t: &str| format!(r#"<w:p><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#, esc(t));
+        let d = Docx::new(&body)
+            .footnotes(&notes)
+            .hf("rIdH", "header", &hp(&head))
+            .hf("rIdF", "footer", &hp(&foot));
+        let i = read_docx(
+            &d.build(),
+            &DocxReadOptions { tracked_changes: mode, ..DocxReadOptions::default() },
+        ).unwrap();
+
+        // Ожидаемые абзацы тела: слияние по метке и уцелевшие ссылки.
+        let mut want: Vec<String> = Vec::new();
+        let mut want_notes: Vec<String> = Vec::new();
+        let mut carry: Option<String> = None;
+        for p in &paras {
+            let mut text = carry.take().unwrap_or_default();
+            if kept_mark(p.wrap, mode) {
+                text += &effective(&p.text);
+                if let Some(n) = &p.note {
+                    want_notes.push(effective(n));
+                }
+            }
+            if merges(p.mark, mode) {
+                carry = Some(text);
+            } else {
+                want.push(text);
+            }
+        }
+        if let Some(c) = carry {
+            want.push(c);
+        }
+        let norm = |v: &[String]| v.iter().map(|s| nfc(s)).collect::<Vec<_>>();
+        prop_assert_eq!(norm(&texts(&i.source)), norm(&want));
+        let got_notes: Vec<String> = i.source.footnotes.iter()
+            .map(|f| nfc(&common::texts(&rdk_model::SourceDocument {
+                blocks: f.blocks.clone(),
+                ..Default::default()
+            }).concat()))
+            .collect();
+        prop_assert_eq!(got_notes, norm(&want_notes));
+        let hf_text = |k: usize| nfc(&common::texts(&rdk_model::SourceDocument {
+            blocks: i.source.headers_footers[k].blocks.clone(),
+            ..Default::default()
+        }).concat());
+        prop_assert_eq!(hf_text(0), nfc(&effective(&head)));
+        prop_assert_eq!(hf_text(1), nfc(&effective(&foot)));
+        prop_assert!(all_text_nfc_and_clean(&i.source.blocks));
+        // Предупреждения: по одному на код, порядок по коду.
+        let codes: Vec<_> = i.warnings.iter().map(|w| w.code).collect();
+        let mut sorted = codes.clone();
+        sorted.sort();
+        sorted.dedup();
+        prop_assert_eq!(codes, sorted);
+        // Индексы блоков идут подряд по документу: тело, сноски, колонтитулы.
+        let mut idx = Vec::new();
+        let mut collect = |b: &[SourceBlock]| for x in b {
+            if let SourceBlock::Paragraph(p) = x { idx.push(p.index) }
+        };
+        collect(&i.source.blocks);
+        for f in &i.source.footnotes { collect(&f.blocks); }
+        for h in &i.source.headers_footers { collect(&h.blocks); }
+        prop_assert_eq!(idx.clone(), (0..u32::try_from(idx.len()).unwrap()).collect::<Vec<_>>());
     }
 }

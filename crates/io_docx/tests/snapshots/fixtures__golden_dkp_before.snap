@@ -113,6 +113,9 @@ T85 grid=[Some(2703195), Some(215900), Some(2771775)]
       P88 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «_____________»[u=Singlef=Times New Romanz=24]« /Сидорова А.С.»[f=Times New Romanz=24]«/»[if=Times New Romanz=24c=000000]
 P89: 
 SECTION first=0 7560310x10692130 Portrait margins=288290/360045/360045/360045 hf=252095/252095 titlePg=false break=NextPage
+SECTION first=0 headers=Some(0)/None/None footers=None/None/None
 COMPAT LayoutCompat { do_not_expand_shift_return: false, compatibility_mode: Some(15) }
+HF 0
+  P90 style=a3 props={align=Right,}: 
 WARNINGS
 tracked=0

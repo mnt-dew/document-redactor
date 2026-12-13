@@ -1,5 +1,6 @@
 ---
 source: crates/io_docx/tests/body.rs
+assertion_line: 167
 expression: dump(&i.source)
 ---
 T0 grid=[Some(1270000), Some(1905000), Some(2540000), None]
@@ -39,5 +40,5 @@ T10 grid=[Some(2540000)]
                     row
                       cell span=1 vmerge=None
                         P17: «ур2»
-                        P19: «ур1»
-                        P20: «дно»
+                        P18: «ур1»
+                        P19: «дно»

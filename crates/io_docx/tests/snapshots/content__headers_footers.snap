@@ -1,0 +1,24 @@
+---
+source: crates/io_docx/tests/content.rs
+expression: dump(s)
+---
+P0: «раздел 1»
+P1: «конец раздела 1»
+P2: «раздел 2»
+P3: «конец 2»
+P4: «раздел 3»
+SECTION first=0 7560310x10692130 Portrait margins=720000/360000/720000/1080000 hf=360000/360000 titlePg=true break=NextPage
+SECTION first=2 7560310x10692130 Portrait margins=720000/360000/720000/1080000 hf=360000/360000 titlePg=false break=NextPage
+SECTION first=4 7560310x10692130 Portrait margins=720000/360000/720000/1080000 hf=360000/360000 titlePg=false break=NextPage
+SECTION first=0 headers=Some(0)/Some(1)/None footers=Some(2)/None/None
+SECTION first=2 headers=Some(3)/Some(1)/Some(0) footers=Some(2)/None/None
+SECTION first=4 headers=Some(3)/Some(1)/Some(0) footers=Some(2)/None/None
+EVEN_AND_ODD_HEADERS
+HF 0
+  P5: «шапка 1»
+HF 1
+  P6: «шапка первой»
+HF 2
+  P7 props={align=Center,}: «Стр. »<field Page «1»>« из »<field NumPages «5»>
+HF 3
+  P8: «шапка 2»

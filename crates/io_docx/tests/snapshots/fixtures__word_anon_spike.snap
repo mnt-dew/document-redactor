@@ -8,7 +8,7 @@ P2 style=point kind=Point id=5d1c03a0-0000-4000-8000-000000000002 num="1."/1/0/S
 P3 style=point kind=Point num="1.1."/1/1/Space: «Инцидент, программирование»
 P4 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000004 num="1.1.1."/1/2/Space: «Подпункт 1.1.1, уровень 3.»
 P5 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000005 num="1.1.2."/1/2/Space: «Подпункт 1.1.2, уровень 3.»
-P6 style=point kind=Point id=5d1c03a0-0000-4000-8000-000000000006 num="1.2."/1/1/Space: «Пункт 1.2 со сноской.»
+P6 style=point kind=Point id=5d1c03a0-0000-4000-8000-000000000006 num="1.2."/1/1/Space: «Пункт 1.2 со сноской.»<FootnoteRef { id: CeId(53594e46-0000-4000-8000-000000000001) }>
 P7 style=paragraph kind=Paragraph id=5d1c03a0-0000-4000-8000-000000000007: «Второй абзац пункта 1.2 (без номера).»
 P8 style=point kind=Point id=5d1c03a0-0000-4000-8000-000000000008 num="2."/1/0/Space: «Второй пункт.»
 P9 style=point kind=Point id=5d1c03a0-0000-4000-8000-000000000009 num="2.1."/1/1/Space: «Пункт 2.1.»
@@ -52,7 +52,11 @@ P46 style=point kind=Point id=5d1c03a0-0000-4000-8000-00000000002d num="6."/1/0/
 P47 style=point kind=Point id=5d1c03a0-0000-4000-8000-00000000002e num="6.1."/1/1/Space: «Пункт 6.1.»
 P48 style=point kind=Point num="6.2."/1/1/Space: «Пункт 2.1.»
 SECTION first=0 7560310x10692130 Portrait margins=720090/360045/720090/1080135 hf=450215/450215 titlePg=false break=NextPage
+SECTION first=0 headers=Some(0)/None/None footers=None/None/None
 COMPAT LayoutCompat { do_not_expand_shift_return: false, compatibility_mode: Some(15) }
+FOOTNOTE 0 id=53594e46-0000-4000-8000-000000000001
+  P49 style=a7: « Текст сноски к пункту 1.2.»
+HF 0
+  P50 style=a9: «Колонтитул: проверка S1-03»
 WARNINGS
-  UnknownContentDropped x1
 tracked=0
