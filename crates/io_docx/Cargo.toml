@@ -7,17 +7,23 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Модель и безопасный контейнер ZIP (S1-07); связь разрешена планом этапа 1, п. 3.1.
+rdk-model = { path = "../model" }
+thiserror = { workspace = true }
+# Потоковый разбор XML событиями, без serde (ADR-0005 п. 1). Версия закреплена.
+quick-xml = { version = "=0.42.0", default-features = false }
+# NFC в именах частей (ограничение контейнера S1-07, ADR-0005); версия как в rdk-model.
+unicode-normalization = { version = "=0.1.26", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true
 
-# Только для одноразового спайка S1-03 (examples/spike_docx.rs, в поставку не входит).
-# Настройка по ADR-0005: `zip` без функций по умолчанию, только deflate через flate2 с
-# бэкендом miniz_oxide (чистый Rust); без bzip2, zstd, lzma, aes, time. Версии закреплены.
+# Только для одноразового спайка S1-03 (examples/spike_docx.rs, в поставку не входит) и тестов
+# (сборка фикстур ZIP). Настройка по ADR-0005: `zip` без функций по умолчанию, только deflate
+# через flate2 с бэкендом miniz_oxide (чистый Rust); без bzip2, zstd, lzma, aes, time.
 [dev-dependencies]
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
-quick-xml = { version = "=0.42.0", default-features = false }
 
 [[example]]
 name = "spike_docx"

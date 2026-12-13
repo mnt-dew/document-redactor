@@ -2567,6 +2567,9 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "quick-xml",
+ "rdk-model",
+ "thiserror 2.0.21",
+ "unicode-normalization",
  "zip",
 ]
 
