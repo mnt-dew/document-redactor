@@ -49,6 +49,8 @@ pub enum EditError {
     NoContainer,
     #[error("СЕ верхнего уровня: выносить некуда")]
     TopLevel,
+    #[error("абзац или таблицу можно вынести, только если за ними нет других СЕ родителя")]
+    NotLastChild,
     #[error("первый абзац пункта или подпункта нельзя выделить в отдельную СЕ")]
     FirstParagraph,
     #[error("статусы или ссылки на изменяющий документ у СЕ различаются")]
@@ -80,31 +82,47 @@ pub struct EditUndo {
     pub unrecognized: Option<CeId>,
 }
 
+/// Отказ в отмене: причина и нетронутая запись (её можно сохранить в стеке).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UndoRefused {
+    pub error: EditError,
+    pub undo: EditUndo,
+}
+
 impl EditUndo {
     /// Вернуть дерево к состоянию до правки. Возвращает данные для повтора правки (её
     /// `undo` повторяет правку). Отменять нужно в порядке, обратном применению; если
-    /// контейнер или разделы уже изменены, — [`EditError::Stale`].
-    pub fn undo(self, doc: &mut Document) -> Result<Self, EditError> {
-        let path = match container_path(&doc.body, self.scope) {
-            Some(p) => p,
-            None => return Err(EditError::Stale),
+    /// контейнер или разделы уже изменены, — [`EditError::Stale`]. При отказе документ не
+    /// меняется, запись возвращается вместе с ошибкой.
+    pub fn undo(self, doc: &mut Document) -> Result<Self, Box<UndoRefused>> {
+        let refuse = |error: EditError, undo: Self| Box::new(UndoRefused { error, undo });
+        let Some(path) = container_path(&doc.body, self.scope) else {
+            return Err(refuse(EditError::Stale, self));
         };
         if doc.sections != self.sections_expect {
-            return Err(EditError::Stale);
+            return Err(refuse(EditError::Stale, self));
         }
-        let slot = children_mut(&mut doc.body, &path)?;
-        if *slot != self.expect {
-            return Err(EditError::Stale);
+        let matches = match children_mut(&mut doc.body, &path) {
+            Ok(slot) => *slot == self.expect,
+            Err(e) => return Err(refuse(e, self)),
+        };
+        if !matches {
+            return Err(refuse(EditError::Stale, self));
         }
         let restored = self.restore.clone();
         let sections_restored = self.sections_restore.clone();
-        let current = std::mem::replace(slot, self.restore);
-        let sections_current = std::mem::replace(&mut doc.sections, self.sections_restore);
+        let Ok(slot) = children_mut(&mut doc.body, &path) else {
+            return Err(refuse(EditError::BadPath, self));
+        };
+        let current = std::mem::replace(slot, restored.clone());
+        let sections_current = std::mem::replace(&mut doc.sections, sections_restored.clone());
         if let Err(errs) = doc.validate() {
             // Снимок «до» недопустим сам по себе: вернуть как было.
-            *children_mut(&mut doc.body, &path)? = current;
+            if let Ok(slot) = children_mut(&mut doc.body, &path) {
+                *slot = current;
+            }
             doc.sections = sections_current;
-            return Err(EditError::Invalid(errs));
+            return Err(refuse(EditError::Invalid(errs), self));
         }
         Ok(Self {
             scope: self.scope,
@@ -286,7 +304,9 @@ fn adapt_kind(kind: CeKind, into: Option<CeKind>) -> CeKind {
         (CeKind::Point | CeKind::Subpoint, Some(CeKind::Point | CeKind::Subpoint)) => {
             CeKind::Subpoint
         }
-        (CeKind::Point | CeKind::Subpoint, Some(CeKind::Section) | None) => CeKind::Point,
+        (CeKind::Point | CeKind::Subpoint, Some(CeKind::Section | CeKind::Appendix) | None) => {
+            CeKind::Point
+        }
         (k, _) => k,
     }
 }
@@ -332,6 +352,10 @@ fn outdent(
         return Err(EditError::BadPath);
     };
     movable(node.kind)?;
+    if !followers.is_empty() && node.is_section_leaf() {
+        // Абзац или таблица не принимают потомков, а вынос без хвоста поменял бы порядок текста.
+        return Err(EditError::NotLastChild);
+    }
     node.kind = adapt_kind(node.kind, scope_kind);
     for mut f in followers {
         f.kind = adapt_kind(f.kind, Some(node.kind));
@@ -600,7 +624,7 @@ mod tests {
         let u2 = apply(&mut d, &StructureEdit::Indent { id: id2 }, &mut ids).unwrap();
         let snapshot = d.clone();
         // Первая правка отменяется раньше второй: контейнер изменён.
-        assert_eq!(u.undo(&mut d), Err(EditError::Stale));
+        assert_eq!(u.undo(&mut d).map_err(|r| r.error), Err(EditError::Stale));
         assert_eq!(d, snapshot);
         let redo = u2.undo(&mut d).unwrap();
         assert_ne!(d, snapshot);
@@ -1074,7 +1098,8 @@ mod tests {
             all.push(c.id);
             let good = match op {
                 3 => c.kind == CeKind::Paragraph,
-                _ => is_numbered(c.kind),
+                2 => is_numbered(c.kind),
+                _ => movable(c.kind).is_ok(),
             };
             if good {
                 cands.push(c.id);
@@ -1164,5 +1189,116 @@ mod tests {
         }
         eprintln!("успешных правок {ok} из {all}");
         assert!(ok * 4 >= all, "успешных правок {ok} из {all}");
+    }
+
+    #[test]
+    fn outdent_works_in_every_container_kind() {
+        // Корень, раздел и приложение: подпункт и пункт выносятся, не отвергаясь.
+        for container in [None, Some(CeKind::Section), Some(CeKind::Appendix)] {
+            for inner in [CeKind::Subpoint, CeKind::Point] {
+                let mut ids = SeqIds::new();
+                let leaf = node(&mut ids, inner, "в", vec![]);
+                let lid = leaf.id;
+                let mid_kind = match container {
+                    // Пункт в разделе/приложении/корне; подпункт — внутри пункта.
+                    _ if inner == CeKind::Subpoint => CeKind::Point,
+                    _ => CeKind::Section,
+                };
+                let mut mid = node(&mut ids, mid_kind, "с", vec![leaf]);
+                if mid_kind == CeKind::Section {
+                    mid.children.remove(0);
+                    mid.heading = Some(vec![Inline::text("Р")]);
+                    let l = mid.children.len();
+                    assert_eq!(l, 1);
+                }
+                let wrapped = match container {
+                    None => vec![mid],
+                    Some(CeKind::Section) => vec![section(&mut ids, "О", vec![mid])],
+                    Some(_) => {
+                        let mut a = Ce::with_children(ids.next_id(), CeKind::Appendix, vec![mid]);
+                        a.heading = Some(vec![Inline::text("Пр")]);
+                        let p = para(&mut ids, "т");
+                        vec![p, a]
+                    }
+                };
+                let mut d = doc(wrapped);
+                // Для приложения основная часть — абзац перед ним.
+                check_roundtrip(&mut d, &StructureEdit::Outdent { id: lid }, &mut ids);
+            }
+        }
+    }
+
+    #[test]
+    fn merge_works_inside_appendix() {
+        let mut ids = SeqIds::new();
+        let sub = node(&mut ids, CeKind::Subpoint, "а", vec![]);
+        let sid = sub.id;
+        let p1 = node(&mut ids, CeKind::Point, "1", vec![]);
+        let p2 = node(&mut ids, CeKind::Point, "2", vec![sub]);
+        let p2id = p2.id;
+        let mut a = Ce::with_children(ids.next_id(), CeKind::Appendix, vec![p1, p2]);
+        a.heading = Some(vec![Inline::text("Пр")]);
+        let main = para(&mut ids, "т");
+        let mut d = doc(vec![main, a]);
+        check_roundtrip(
+            &mut d,
+            &StructureEdit::MergeIntoPrevious { id: p2id },
+            &mut ids,
+        );
+        let moved = d.body[1].children[0].children.iter().find(|c| c.id == sid);
+        assert_eq!(moved.map(|c| c.kind), Some(CeKind::Subpoint));
+        // Раздел из приложения сливается в соседний раздел приложения.
+        let mut ids = SeqIds::new();
+        let a1 = section(&mut ids, "А", vec![]);
+        let b = node(&mut ids, CeKind::Point, "п", vec![]);
+        let bid = b.id;
+        let mut a1 = a1;
+        a1.children.push(b);
+        let pb = node(&mut ids, CeKind::Point, "п2", vec![]);
+        let pbid = pb.id;
+        let mut app = Ce::with_children(ids.next_id(), CeKind::Appendix, vec![a1, pb]);
+        app.heading = Some(vec![Inline::text("Пр")]);
+        let main = para(&mut ids, "т");
+        let mut d = doc(vec![main, app]);
+        let _ = bid;
+        // Пункт после раздела в приложении: слияние в раздел.
+        check_roundtrip(
+            &mut d,
+            &StructureEdit::MergeIntoPrevious { id: pbid },
+            &mut ids,
+        );
+    }
+
+    #[test]
+    fn outdent_leaf_only_without_followers() {
+        let mut ids = SeqIds::new();
+        let a = para(&mut ids, "а");
+        let b = para(&mut ids, "б");
+        let aid = a.id;
+        let bid = b.id;
+        let p = node(&mut ids, CeKind::Point, "п", vec![a, b]);
+        let mut d = doc(vec![p]);
+        let before = d.clone();
+        assert_eq!(
+            apply(&mut d, &StructureEdit::Outdent { id: aid }, &mut ids).map(|_| ()),
+            Err(EditError::NotLastChild)
+        );
+        assert_eq!(d, before);
+        check_roundtrip(&mut d, &StructureEdit::Outdent { id: bid }, &mut ids);
+        assert_eq!(d.body[1].id, bid);
+    }
+
+    #[test]
+    fn undo_refusal_returns_record() {
+        let (mut d, mut ids) = sample();
+        let id = d.body[1].id;
+        let u = apply(&mut d, &StructureEdit::Indent { id }, &mut ids).unwrap();
+        let id2 = d.body[1].id;
+        let _ = apply(&mut d, &StructureEdit::Indent { id: id2 }, &mut ids).unwrap();
+        let snapshot = d.clone();
+        let refused = u.clone().undo(&mut d).unwrap_err();
+        assert_eq!(refused.error, EditError::Stale);
+        assert_eq!(refused.undo, u);
+        assert_eq!(d, snapshot);
     }
 }
