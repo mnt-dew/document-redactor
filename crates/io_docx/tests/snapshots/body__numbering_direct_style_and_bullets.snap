@@ -1,0 +1,12 @@
+---
+source: crates/io_docx/tests/body.rs
+expression: dump(&i.source)
+---
+P0 style=point kind=Point num="1."/1/0/Tab: «пункт по стилю»
+P1 style=subpoint kind=Subpoint num="а)"/1/1/Space: «подпункт по стилю, basedOn пункта»
+P2 style=Custom num="б)"/1/1/Space: «стиль на базе Sub (numId от a4, ilvl от Sub)»
+P3 style=point kind=Point num="2."/1/0/Tab: «снова пункт»
+P4 style=point kind=Point: «номер снят»
+P5 bullet="•": «маркер»
+P6 num="а)"/1/1/Space: «прямой numPr»
+P7: «без номера»

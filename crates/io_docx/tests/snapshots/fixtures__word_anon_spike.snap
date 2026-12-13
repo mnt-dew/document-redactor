@@ -1,0 +1,58 @@
+---
+source: crates/io_docx/tests/fixtures.rs
+expression: s
+---
+P0 style=documentTitle kind=Title id=5d1c03a0-0000-4000-8000-000000000000: «ДОГОВОР № 1 (тестовый файл проверки S1-03)»
+P1 style=paragraph kind=Paragraph id=5d1c03a0-0000-4000-8000-000000000001: «Тестовый документ без персональных данных. Номера пунктов поставлены автонумерацией Word, а не набраны вручную.»
+P2 style=point kind=Point id=5d1c03a0-0000-4000-8000-000000000002 num="1."/1/0/Space: «Первый пункт, уровень 1.»
+P3 style=point kind=Point num="1.1."/1/1/Space: «Инцидент, программирование»
+P4 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000004 num="1.1.1."/1/2/Space: «Подпункт 1.1.1, уровень 3.»
+P5 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000005 num="1.1.2."/1/2/Space: «Подпункт 1.1.2, уровень 3.»
+P6 style=point kind=Point id=5d1c03a0-0000-4000-8000-000000000006 num="1.2."/1/1/Space: «Пункт 1.2 со сноской.»
+P7 style=paragraph kind=Paragraph id=5d1c03a0-0000-4000-8000-000000000007: «Второй абзац пункта 1.2 (без номера).»
+P8 style=point kind=Point id=5d1c03a0-0000-4000-8000-000000000008 num="2."/1/0/Space: «Второй пункт.»
+P9 style=point kind=Point id=5d1c03a0-0000-4000-8000-000000000009 num="2.1."/1/1/Space: «Пункт 2.1.»
+P10 style=point kind=Point id=5d1c03a0-0000-4000-8000-00000000000a num="2.2."/1/1/Space: «Пункт 2.2.»
+P11 style=point kind=Point num="2.3."/1/1/Space: 
+P12 style=point kind=Point id=5d1c03a0-0000-4000-8000-00000000000b num="3."/1/0/Space: «Третий пункт. Подпункты с буквами (номер по порядку указан в тексте):»
+P13 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-00000000000c num="а)"/3/0/Space: «подпункт по порядку № 1;»
+P14 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-00000000000d num="б)"/3/0/Space: «подпункт по порядку № 2;»
+P15 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-00000000000e num="в)"/3/0/Space: «подпункт по порядку № 3;»
+P16 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-00000000000f num="г)"/3/0/Space: «подпункт по порядку № 4;»
+P17 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000010 num="д)"/3/0/Space: «подпункт по порядку № 5;»
+P18 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000011 num="е)"/3/0/Space: «подпункт по порядку № 6;»
+P19 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000012 num="ж)"/3/0/Space: «подпункт по порядку № 7;»
+P20 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000013 num="з)"/3/0/Space: «подпункт по порядку № 8;»
+P21 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000014 num="и)"/3/0/Space: «подпункт по порядку № 9;»
+P22 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000015 num="к)"/3/0/Space: «подпункт по порядку № 10;»
+P23 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000016 num="л)"/3/0/Space: «подпункт по порядку № 11;»
+P24 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000017 num="м)"/3/0/Space: «подпункт по порядку № 12;»
+P25 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000018 num="н)"/3/0/Space: «подпункт по порядку № 13;»
+P26 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000019 num="о)"/3/0/Space: «подпункт по порядку № 14;»
+P27 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-00000000001a num="п)"/3/0/Space: «подпункт по порядку № 15;»
+P28 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-00000000001b num="р)"/3/0/Space: «подпункт по порядку № 16;»
+P29 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-00000000001c num="с)"/3/0/Space: «подпункт по порядку № 17;»
+P30 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-00000000001d num="т)"/3/0/Space: «подпункт по порядку № 18;»
+P31 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-00000000001e num="у)"/3/0/Space: «подпункт по порядку № 19;»
+P32 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-00000000001f num="ф)"/3/0/Space: «подпункт по порядку № 20;»
+P33 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000020 num="х)"/3/0/Space: «подпункт по порядку № 21;»
+P34 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000021 num="ц)"/3/0/Space: «подпункт по порядку № 22;»
+P35 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000022 num="ч)"/3/0/Space: «подпункт по порядку № 23;»
+P36 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000023 num="ш)"/3/0/Space: «подпункт по порядку № 24;»
+P37 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000024 num="щ)"/3/0/Space: «подпункт по порядку № 25;»
+P38 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000025 num="ы)"/3/0/Space: «подпункт по порядку № 26;»
+P39 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000026 num="э)"/3/0/Space: «подпункт по порядку № 27;»
+P40 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000027 num="ю)"/3/0/Space: «подпункт по порядку № 28;»
+P41 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000028 num="я)"/3/0/Space: «подпункт по порядку № 29;»
+P42 style=subpoint kind=Subpoint id=5d1c03a0-0000-4000-8000-000000000029 num="аа)"/3/0/Space: «подпункт по порядку № 30;»
+P43 style=point kind=Point id=5d1c03a0-0000-4000-8000-00000000002a num="4."/1/0/Space: «Четвертый пункт.»
+P44 style=point kind=Point id=5d1c03a0-0000-4000-8000-00000000002b num="5."/1/0/Space: «Пятый пункт.»
+P45 style=point kind=Point id=5d1c03a0-0000-4000-8000-00000000002c num="5(1)."/2/0/Space: «Пункт-вставка 5(1): номер постоянный, Word его не пересчитывает.»
+P46 style=point kind=Point id=5d1c03a0-0000-4000-8000-00000000002d num="6."/1/0/Space: «Шестой пункт: после вставки 5(1) нумерация продолжается с 6.»
+P47 style=point kind=Point id=5d1c03a0-0000-4000-8000-00000000002e num="6.1."/1/1/Space: «Пункт 6.1.»
+P48 style=point kind=Point num="6.2."/1/1/Space: «Пункт 2.1.»
+SECTION first=0 7560310x10692130 Portrait margins=720090/360045/720090/1080135 hf=450215/450215 titlePg=false break=NextPage
+COMPAT LayoutCompat { do_not_expand_shift_return: false, compatibility_mode: Some(15) }
+WARNINGS
+  UnknownContentDropped x1
+tracked=0

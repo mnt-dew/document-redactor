@@ -1,0 +1,8 @@
+---
+source: crates/io_docx/tests/body.rs
+expression: dump(&i.source)
+---
+P0 props={space_before=0,line_spacing=LineSpacing { rule: Auto, value: 2400 },}: «а»
+P1 props={line_spacing=LineSpacing { rule: Auto, value: 240 },}: «б»
+P2: «в»[z=3276]
+P3: «tel»

@@ -1,0 +1,118 @@
+---
+source: crates/io_docx/tests/fixtures.rs
+expression: s
+---
+P0 props={align=Center,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Договор »[bf=Times New Romanz=24]
+P1 props={align=Center,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «купли-продажи здания N 01-09/Д»[bf=Times New Romanz=24]
+P2 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P3 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «г. Новоградск»[f=Times New Romanz=24]<tab><tab><tab><tab><tab><tab><tab><tab><tab><tab>« «24» сентября 2026 г. »[f=Times New Romanz=24]<br>
+P4 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Иванов Иван Иванович»[f=Times New Romanz=24]«, паспорт 0000 000000, выдан «12» января 2021 г. УМВД России по Условной области, зарегистрированный по адресу: г. Условный, ул. Примерная, д. 1, кв. 1, именуемый в дальнейшем "Продавец", с одной стороны и»[f=Times New Romanz=24c=000000]
+P5 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Сидорова Анна Сергеевна»[f=Times New Romanz=24]«, паспорт 0000 000001, выдан «16» января 2022 г. МВД по Условной области, код подразделения 000-000, зарегистрированная по адресу: РФ, Условная область, г. Новоградск, ул. Примерная, д. 2, именуемая в дальнейшем "Покупатель", с другой стороны, совместно именуемые "Стороны", заключили настоящий Договор о нижеследующем:»[f=Times New Romanz=24c=000000]
+P6 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P7 props={align=Center,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «1. Предмет Договора»[f=Times New Romanz=24]
+P8 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P9 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «1.1. По настоящему Договору Продавец передает в собственность Покупателя, а Покупатель принимает и обязуется оплатить здание, кадастровый номер 00:00:0000000:0000, общей площадью 71.8 кв. м, расположенное по адресу: Российская Федерация, Условная область, городской округа Новоградск, город Новоградск, улица Примерная, дом 3.»[f=Times New Romanz=24]
+P10 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «1.2. Здание принадлежит Продавцу на праве собственности на основании Заочного решения Новоградского межрайонного суда Условной области от 16.02.2026 г. по делу №2-000/2026. Право собственности на объект недвижимости подтверждается записью в Едином государственном реестре недвижимости от «20» мая 2026 г.»[f=Times New Romanz=24]
+P11 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «1.3. Продавец гарантирует, что на момент заключения настоящего Договора здание не продано, не заложено, никому не обещано, в споре, под арестом и запретом не состоит и свободно от любых прав третьих лиц»[f=Times New Romanz=24]«.»[f=Times New Romanz=24c=000000]
+P12 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P13 props={align=Center,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «2. Цена и порядок расчетов»[f=Times New Romanz=24]
+P14 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P15 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «2.1. Цена здания, передаваемого по настоящему Договору, составляет 3 000 000 (три миллиона) рублей.»[f=Times New Romanz=24]
+P16 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «2.2. Покупатель уплачивает цену здания, указанную в п. 2.1 настоящего Договора, »[f=Times New Romanz=24]«в течение 3 рабочих дней с момента подписания Сторонами Акта приема-передачи здания »[f=Times New Romanz=24c=000000]«(Приложение N 1).»[f=Times New Romanz=24]
+P17 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «2.3. Цена здания уплачивается Покупателем »[f=Times New Romanz=24]«путем передачи Покупателем наличных денежных средств Продавцу под расписку.»[f=Times New Romanz=24c=000000]
+P18 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «2.4. Обязанность Покупателя по оплате считается исполненной в момент передачи »[f=Times New Romanz=24]«наличных денежных средств Продавцу под расписку»[f=Times New Romanz=24c=000000]
+P19 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «2.5. Расходы, связанные с государственной регистрацией перехода права собственности на здание, Стороны несут поровну»[f=Times New Romanz=24]« в соответствии с действующим законодательством Российской Федерации.»[f=Times New Romanz=24c=000000]
+P20 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P21 props={align=Center,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «3. Передача здания»[f=Times New Romanz=24]
+P22 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P23 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «3.1. Продавец обязан в 14-дневный срок с даты подписания настоящего Договора»[f=Times New Romanz=24]« передать Покупателю здание свободным от имущества Продавца по Акту приема-передачи здания (Приложение N 1), подписываемому обеими Сторонами.»[f=Times New Romanz=24c=000000]
+P24 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «3.2. До подписания Акта приема-передачи здания Покупатель обязан проверить техническое состояние здания.»[f=Times New Romanz=24]
+P25 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «3.3. Право собственности на здание возникает у Покупателя с момента государственной регистрации перехода права собственности от Продавца к Покупателю в органе, осуществляющем государственную регистрацию прав на недвижимость.»[f=Times New Romanz=24]
+P26 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «3.4. Риск случайной гибели или порчи здания до момента государственной регистрации перехода права собственности на здание к Покупателю несет Продавец.»[f=Times New Romanz=24]
+P27 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P28 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P29 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P30 props={align=Center,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4. Права и обязанности Сторон»[f=Times New Romanz=24]
+P31 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P32 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4.1. Продавец обязан:»[f=Times New Romanz=24]
+P33 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4.1.1. Передать Покупателю здание в порядке и сроки, предусмотренные настоящим Договором.»[f=Times New Romanz=24]
+P34 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4.1.2. Предоставить Покупателю все сведения и информацию, связанные с передаваемым зданием.»[f=Times New Romanz=24]
+P35 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4.1.3. Оплачивать коммунальные и иные платежи и услуги, установленные налоги и сборы за период до даты государственной регистрации перехода права собственности на здание.»[f=Times New Romanz=24]
+P36 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4.1.4. Одновременно с зданием передать следующие документы: Решение Новоградского межрайонного суда Условной области от 16.02.2026 г. по делу №2-000/2026, вступившее в законную силу, технический паспорт, Выписку из Единого государственного реестра недвижимости на здание от «20» мая 2026 г.»[f=Times New Romanz=24]
+P37 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4.2. Покупатель обязан:»[f=Times New Romanz=24]
+P38 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4.2.1. Принять здание по Акту приема-передачи здания (Приложение N 1) в порядке и сроки, предусмотренные настоящим Договором.»[f=Times New Romanz=24]
+P39 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4.2.2. До принятия здания произвести его детальный осмотр, проверку на соответствие характеристикам и сведениям, указанным в настоящем Договоре, и при отсутствии возражений подписать Акт приема-передачи здания.»[f=Times New Romanz=24]
+P40 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4.2.3. Уплатить цену здания, указанную в п. 2.1 настоящего Договора, в порядке и сроки, установленные настоящим Договором.»[f=Times New Romanz=24]
+P41 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «4.3. Стороны обязуются представить в орган, осуществляющий государственную регистрацию прав на недвижимость, все документы, необходимые для государственной регистрации перехода права собственности на здание, в срок до »[f=Times New Romanz=24]«не позднее 14 рабочих дней с момента подписания Договора и Акта приема-передачи здания »[f=Times New Romanz=24c=000000]«(Приложение N 1)»[f=Times New Romanz=24]«.»[f=Times New Romanz=24c=000000]
+P42 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P43 props={align=Center,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «5. Ответственность Сторон»[f=Times New Romanz=24]
+P44 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P45 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «5.1. За нарушение Продавцом срока передачи здания, предусмотренного п. 3.1 настоящего Договора, Покупатель вправе потребовать уплаты пени в размере 0,01% от цены здания, указанной в п. 2.1 настоящего Договора, за каждый день просрочки.»[f=Times New Romanz=24]
+P46 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «5.2. За нарушение Покупателем срока уплаты цены здания, предусмотренного п. 2.2 настоящего Договора, Продавец вправе потребовать от Покупателя уплаты пени в размере 0,01% от не уплаченной в срок суммы за каждый день просрочки.»[f=Times New Romanz=24]
+P47 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «5.3. За нарушение Стороной Продавцом срока представления документов, предусмотренного п. 4.3 настоящего Договора, другая Сторона вправе потребовать уплаты пени в размере 0,01% от цены здания, указанной в п. 2.1 настоящего Договора, за каждый день просрочки.»[f=Times New Romanz=24]
+P48 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «5.4. За неисполнение или ненадлежащее исполнение иных обязанностей по настоящему Договору Стороны несут ответственность, установленную действующим законодательством Российской Федерации.»[f=Times New Romanz=24]
+P49 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P50 props={align=Center,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «6. Разрешение споров»[f=Times New Romanz=24]
+P51 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «6.1. Все споры и разногласия, не нашедшие своего разрешения, могут быть переданы в суд по подсудности и в порядке, установленном действующим законодательством Российской Федерации.»[f=Times New Romanz=24]
+P52 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P53 props={align=Center,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «7. Прочие условия»[f=Times New Romanz=24]
+P54 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «7.1. Настоящий Договор вступает в силу с даты его подписания Сторонами и действует до полного исполнения Сторонами своих обязательств по нему.»[f=Times New Romanz=24]
+P55 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «7.2. Настоящий Договор может быть расторгнут по соглашению Сторон, а также по иным основаниям, установленным действующим законодательством Российской Федерации.»[f=Times New Romanz=24]
+P56 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «7.3. Во всем, что не предусмотрено настоящим Договором, Стороны руководствуются положениями действующего законодательства Российской Федерации.»[f=Times New Romanz=24]
+P57 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «7.4. Настоящий Договор составлен »[f=Times New Romanz=24]«в 3 (трех) экземплярах, по одному для каждой из Сторон и один - для регистрирующего органа.»[f=Times New Romanz=24c=000000]
+P58 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «7.5. Неотъемлемой частью настоящего Договора являются:»[f=Times New Romanz=24]
+P59 props={align=Justify,first_line=342900,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «7.5.1. Акт приема-передачи здания (Приложение N 1).»[f=Times New Romanz=24]
+P60 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P61 props={align=Center,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «8. Адреса и платежные реквизиты Сторон»[f=Times New Romanz=24]
+P62 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: « »[f=Times New Romanz=24]
+T63 grid=[Some(2703195), Some(215900), Some(2771775)]
+  row
+    cell span=1 vmerge=None
+      P64 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Продавец:»[f=Times New Romanz=24]
+    cell span=1 vmerge=None
+      P65 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+    cell span=1 vmerge=None
+      P66 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Покупатель:»[f=Times New Romanz=24]
+  row
+    cell span=1 vmerge=None
+      P67 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Иванов Иван Иванович»[f=Times New Romanz=24]
+    cell span=1 vmerge=None
+      P68 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+    cell span=1 vmerge=None
+      P69 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Сидорова Анна Сергеевна»[f=Times New Romanz=24]«, »[f=Times New Romanz=24c=000000]
+  row
+    cell span=1 vmerge=None
+      P70 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Зарегистрирован по адресу: г. Условный, ул. Примерная, д. 1, кв. 1»[f=Times New Romanz=24]
+    cell span=1 vmerge=None
+      P71 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+    cell span=1 vmerge=None
+      P72 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Зарегистрированная по адресу: РФ, Условная область, г. Новоградск, ул. Примерная, д. 2»[f=Times New Romanz=24c=000000]
+      P73 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+  row
+    cell span=1 vmerge=None
+      P74 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Паспортные данные: »[f=Times New Romanz=24]«0000 000000, выдан "12" января 2021 г. УМВД России по Условной области»[f=Times New Romanz=24c=000000]
+      P75 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+      P76 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Тел. +7(000)000-00-00»[f=Times New Romanz=24c=000000]
+    cell span=1 vmerge=None
+      P77 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+    cell span=1 vmerge=None
+      P78 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Паспортные данные: »[f=Times New Romanz=24]«0000 000001, выдан «16» января 2022 г. МВД по Условной области, код подразделения 000-000»[f=Times New Romanz=24c=000000]
+      P79 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Тел. +7(000)000-00-01»[f=Times New Romanz=24c=000000]
+P80 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P81 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P82 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «Подписи Сторон»[f=Times New Romanz=24]
+P83 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+P84 props={align=Justify,space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+T85 grid=[Some(2703195), Some(215900), Some(2771775)]
+  row
+    cell span=1 vmerge=None
+      P86 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «____________»[u=Singlef=Times New Romanz=24]« / Иванов И.И. /»[f=Times New Romanz=24]
+    cell span=1 vmerge=None
+      P87 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: 
+    cell span=1 vmerge=None
+      P88 props={space_after=0,line_spacing=LineSpacing { rule: Auto, value: 240 },}: «_____________»[u=Singlef=Times New Romanz=24]« /Сидорова А.С.»[f=Times New Romanz=24]«/»[if=Times New Romanz=24c=000000]
+P89: 
+SECTION first=0 7560310x10692130 Portrait margins=288290/360045/360045/360045 hf=252095/252095 titlePg=false break=NextPage
+COMPAT LayoutCompat { do_not_expand_shift_return: false, compatibility_mode: Some(15) }
+WARNINGS
+tracked=0
