@@ -21,6 +21,8 @@ use crate::xml::{Element, XmlEvent, XmlReader};
 
 /// Пространство имён WordprocessingML (Transitional).
 pub const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+/// Пространство имён отношений (`r:id`).
+pub const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /// EMU в одном твипе (1/20 пункта): 12 700 EMU в пункте.
 const EMU_PER_TWIP: i64 = 635;
@@ -141,11 +143,61 @@ pub struct ParsedSect {
     pub title_page: bool,
     /// `w:type`.
     pub break_kind: SectionBreak,
+    /// Ссылки на колонтитулы: `r:id` по видам, порядок [`HF_KINDS`] (верхние — 0..3, нижние —
+    /// 3..6): `default`, `first`, `even`.
+    pub hf: [Option<String>; 6],
+    /// `w:sectPrChange` (S1-14).
+    pub tracked: u32,
+    /// Прежние параметры из `w:sectPrChange/w:sectPr` (откат при отклонении).
+    pub old: Option<Box<ParsedSect>>,
+    /// Разбор: сейчас внутри `sectPrChange`.
+    pub(crate) in_change: bool,
     /// Нечисловые значения (пропущены).
     pub report: PropsReport,
 }
 
+/// Виды колонтитулов в [`ParsedSect::hf`].
+pub const HF_KINDS: [&str; 3] = ["default", "first", "even"];
+
 impl ParsedSect {
+    /// Разбор потомка `w:sectPr`: `depth` — 1 для прямого потомка.
+    pub(crate) fn event(&mut self, depth: usize, e: &Element) {
+        if depth == 1 {
+            self.in_change = e.is(W_NS, "sectPrChange");
+            if self.in_change {
+                self.tracked += 1;
+            } else {
+                sect_child(e, self);
+            }
+        } else if self.in_change {
+            if depth == 2 {
+                if e.is(W_NS, "sectPr") {
+                    self.old.get_or_insert_with(Box::default);
+                }
+            } else if depth == 3
+                && let Some(o) = self.old.as_mut()
+            {
+                sect_child(e, o);
+            }
+        }
+    }
+
+    /// Параметры до исправления (отклонение `sectPrChange`): страница, `titlePg` и тип разрыва
+    /// — прежние, ссылки на колонтитулы — текущие.
+    #[must_use]
+    pub fn reverted(self) -> Self {
+        match self.old {
+            Some(old) => {
+                let mut o = *old;
+                o.hf = self.hf;
+                o.report.add(&self.report);
+                o.tracked = self.tracked;
+                o
+            }
+            None => self,
+        }
+    }
+
     /// Приводит значения к `PageSetup`, допустимому для `validate()`: чего нет в файле — берётся
     /// из `base`; отрицательные поля (Word читает их как «точно») — по модулю; значения
     /// вне допустимых пределов приводятся (`report.clamped`); если страница всё равно
@@ -200,6 +252,14 @@ fn sect_child(e: &Element, out: &mut ParsedSect) {
         out.left = int(e.attr(W_NS, "left"), rep);
         out.header = int(e.attr(W_NS, "header"), rep);
         out.footer = int(e.attr(W_NS, "footer"), rep);
+    } else if e.is(W_NS, "headerReference") || e.is(W_NS, "footerReference") {
+        let base = if e.is(W_NS, "footerReference") { 3 } else { 0 };
+        if let (Some(t), Some(id)) = (e.attr(W_NS, "type"), e.attr(R_NS, "id"))
+            && let Some(k) = HF_KINDS.iter().position(|k| *k == t.trim())
+            && let Some(slot) = out.hf.get_mut(base + k)
+        {
+            *slot = Some(id.trim().to_owned());
+        }
     } else if e.is(W_NS, "titlePg") {
         out.title_page = toggle(e);
     } else if e.is(W_NS, "type") {
@@ -220,11 +280,7 @@ fn sect_child(e: &Element, out: &mut ParsedSect) {
 /// [`XmlError`] чтения.
 pub fn read_sect_pr(reader: &mut XmlReader<'_>) -> Result<ParsedSect, XmlError> {
     let mut out = ParsedSect::default();
-    walk(reader, |depth, e| {
-        if depth == 1 {
-            sect_child(e, &mut out);
-        }
-    })?;
+    walk(reader, |depth, e| out.event(depth, e))?;
     Ok(out)
 }
 
@@ -240,8 +296,17 @@ pub struct ParsedPPr {
     /// `w:sectPr` в `w:pPr`: абзац — последний в разделе.
     pub section: Option<ParsedSect>,
     /// Исправления в свойствах: пометки в `w:rPr` метки абзаца (`ins`/`del`/`moveFrom`/`moveTo`) и
-    /// `w:pPrChange`. Считаются, но не применяются (S1-14).
+    /// `w:pPrChange`, `rPrChange` метки и `sectPrChange`; применяются при принятии или отклонении
+    /// (S1-14).
     pub tracked: u32,
+    /// Метка абзаца вставлена (`rPr/ins`, `rPr/moveTo`): при отклонении абзац сливается со
+    /// следующим.
+    pub mark_ins: bool,
+    /// Метка абзаца удалена (`rPr/del`, `rPr/moveFrom`): при принятии абзац сливается со
+    /// следующим.
+    pub mark_del: bool,
+    /// Прежние свойства из `w:pPrChange/w:pPr` (откат при отклонении).
+    pub old: Option<Box<ParsedPPr>>,
     /// Что пришлось исправить или пропустить.
     pub report: PropsReport,
 }
@@ -255,6 +320,8 @@ pub struct ParsedRPr {
     pub style: Option<String>,
     /// Пометки исправлений в `w:rPr` (`ins`/`del`/`moveFrom`/`moveTo`/`rPrChange`).
     pub tracked: u32,
+    /// Прежние свойства из `w:rPrChange/w:rPr` (откат при отклонении, S1-14).
+    pub old: Option<Box<ParsedRPr>>,
     /// Что пришлось исправить или пропустить.
     pub report: PropsReport,
 }
@@ -328,13 +395,19 @@ pub fn skip_subtree(reader: &mut XmlReader<'_>) -> Result<(), XmlError> {
 /// [`XmlError`] чтения.
 pub fn read_ppr(reader: &mut XmlReader<'_>) -> Result<ParsedPPr, XmlError> {
     let mut out = ParsedPPr::default();
+    // Прежние свойства из `w:pPrChange/w:pPr` (откат при отклонении исправления).
+    let mut old = ParsedPPr::default();
+    let mut have_old = false;
     let mut in_num = false;
     let mut in_sect = false;
     let mut in_rpr = false;
+    let mut in_change = false;
+    let mut in_old_num = false;
     walk(reader, |depth, e| {
         if depth == 1 {
             in_rpr = e.is(W_NS, "rPr");
-            if e.is(W_NS, "pPrChange") {
+            in_change = e.is(W_NS, "pPrChange");
+            if in_change {
                 out.tracked += 1;
             }
             in_num = e.is(W_NS, "numPr");
@@ -346,30 +419,60 @@ pub fn read_ppr(reader: &mut XmlReader<'_>) -> Result<ParsedPPr, XmlError> {
                 out.section.get_or_insert_with(ParsedSect::default);
             }
             ppr_child(e, &mut out);
+        } else if in_change {
+            if depth == 2 {
+                have_old |= e.is(W_NS, "pPr");
+                in_old_num = false;
+            } else if depth == 3 {
+                in_old_num = e.is(W_NS, "numPr");
+                if in_old_num {
+                    old.num.get_or_insert_with(NumRef::default);
+                }
+                ppr_child(e, &mut old);
+            } else if depth == 4
+                && in_old_num
+                && let Some(n) = old.num.as_mut()
+            {
+                num_child(e, n, &mut old.report);
+            }
         } else if depth == 2 && in_rpr {
             if is_tracked_mark(e) {
                 out.tracked += 1;
+                if e.is(W_NS, "ins") || e.is(W_NS, "moveTo") {
+                    out.mark_ins = true;
+                } else {
+                    out.mark_del = true;
+                }
+            } else if e.is(W_NS, "rPrChange") {
+                out.tracked += 1;
             }
-        } else if depth == 2
-            && in_sect
-            && let Some(s) = out.section.as_mut()
-        {
-            sect_child(e, s);
+        } else if in_sect && let Some(s) = out.section.as_mut() {
+            s.event(depth - 1, e);
         } else if depth == 2
             && in_num
             && let Some(n) = out.num.as_mut()
         {
-            if e.is(W_NS, "ilvl") {
-                // Отрицательный и > 255 приводятся к 255: отрисовщик ограничит до 8 (`ilvlOutOfRange`).
-                n.ilvl = int(val(e), &mut out.report).map(|v| u8::try_from(v).unwrap_or(u8::MAX));
-            } else if e.is(W_NS, "numId") {
-                n.num_id = int(val(e), &mut out.report).and_then(|v| u32::try_from(v).ok());
-            }
+            num_child(e, n, &mut out.report);
         }
     })?;
+    if have_old {
+        out.report.add(&old.report);
+        out.old = Some(Box::new(old));
+    }
+    if let Some(s) = out.section.as_ref() {
+        out.tracked += s.tracked;
+    }
     Ok(out)
 }
 
+fn num_child(e: &Element, n: &mut NumRef, report: &mut PropsReport) {
+    if e.is(W_NS, "ilvl") {
+        // Отрицательный и > 255 приводятся к 255: отрисовщик ограничит до 8 (`ilvlOutOfRange`).
+        n.ilvl = int(val(e), report).map(|v| u8::try_from(v).unwrap_or(u8::MAX));
+    } else if e.is(W_NS, "numId") {
+        n.num_id = int(val(e), report).and_then(|v| u32::try_from(v).ok());
+    }
+}
 fn ppr_child(e: &Element, out: &mut ParsedPPr) {
     let p = &mut out.props;
     let c = &mut out.report;
@@ -458,11 +561,26 @@ fn line_spacing(v: i64, rule: Option<&str>, rep: &mut PropsReport) -> LineSpacin
 /// [`XmlError`] чтения.
 pub fn read_rpr(reader: &mut XmlReader<'_>, theme: &ThemeFonts) -> Result<ParsedRPr, XmlError> {
     let mut out = ParsedRPr::default();
+    let mut old = ParsedRPr::default();
+    let mut have_old = false;
+    let mut in_change = false;
     walk(reader, |depth, e| {
         if depth == 1 {
+            in_change = e.is(W_NS, "rPrChange");
             rpr_child(e, theme, &mut out);
+        } else if in_change {
+            if depth == 2 {
+                have_old |= e.is(W_NS, "rPr");
+            } else if depth == 3 {
+                rpr_child(e, theme, &mut old);
+            }
         }
     })?;
+    if have_old {
+        out.report.add(&old.report);
+        old.tracked = 0;
+        out.old = Some(Box::new(old));
+    }
     Ok(out)
 }
 

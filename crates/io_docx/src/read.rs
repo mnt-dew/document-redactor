@@ -1,16 +1,16 @@
 //! Импорт DOCX: `read_docx` (план этапа 1, 3.2; S1-13). Собирает части пакета в
 //! `SourceDocument`: тема → стили → нумерация → параметры совместимости → содержимое.
-//! Изображения, сноски, колонтитулы, исправления и примечания — S1-14.
+//! Сноски, колонтитулы, изображения, исправления и примечания — S1-14.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use rdk_model::container::Limits;
 use rdk_model::{
     Asset, AssetId, ImportWarning, ImportWarningCode as W, SourceDocument, StyleProfile,
 };
 
-use crate::body::{BodyEnv, TrackedChanges, read_body};
-use crate::compat::read_compat;
+use crate::body::{BodyEnv, TrackedChanges, read_content};
+use crate::compat::{read_compat, read_even_and_odd_headers};
 use crate::error::{DocxError, OpcProblem};
 use crate::numbering::{Numbering, read_numbering};
 use crate::opc::{Package, Target};
@@ -36,7 +36,7 @@ pub struct DocxImport {
     pub source: SourceDocument,
     /// Профиль оформления документа (стили как в файле).
     pub styles: StyleProfile,
-    /// Вложения (изображения) — S1-14; пока пусто.
+    /// Вложения: изображения, на которые ссылаются абзацы тела, сносок и колонтитулов (S1-14).
     pub assets: BTreeMap<AssetId, Asset>,
     /// Предупреждения: по одному на код.
     pub warnings: Vec<ImportWarning>,
@@ -96,41 +96,31 @@ pub fn read_docx(bytes: &[u8], opts: &DocxReadOptions) -> Result<DocxImport, Doc
     warn.numbering(numbering.warnings());
 
     // Параметры совместимости: нечитаемые `settings.xml` — значения по умолчанию.
-    let compat = match first_part(&mut pkg, &main, "settings")? {
-        Some(name) => match pkg
-            .read_xml_part(&name)
-            .and_then(|xml| read_compat(&xml).map_err(|e| DocxError::xml(e, &name)))
-        {
+    let (compat, even_odd) = match first_part(&mut pkg, &main, "settings")? {
+        Some(name) => match pkg.read_xml_part(&name).and_then(|xml| {
+            let c = read_compat(&xml).map_err(|e| DocxError::xml(e, &name))?;
+            let e = read_even_and_odd_headers(&xml).map_err(|e| DocxError::xml(e, &name))?;
+            Ok((c, e))
+        }) {
             Ok(c) => c,
             Err(DocxError::Xml { .. }) => {
                 warn.one(W::PartUnreadable);
-                rdk_model::LayoutCompat::default()
+                (rdk_model::LayoutCompat::default(), false)
             }
             Err(e) => return Err(e),
         },
-        None => rdk_model::LayoutCompat::default(),
+        None => (rdk_model::LayoutCompat::default(), false),
     };
 
-    // Внешние гиперссылки: `r:id` → адрес. Сами адреса не загружаются (ADR-0008).
-    let mut links: HashMap<String, String> = HashMap::new();
-    for rel in pkg.relationships(&main)? {
-        if rel.rel_type == format!("{REL_BASE}hyperlink")
-            && let Target::External(url) = rel.target
-        {
-            links.insert(rel.id, url);
-        }
-    }
-
-    let xml = pkg.read_xml_part(&main)?;
     let env = BodyEnv {
         styles: &styles,
         theme: &theme,
         numbering: &numbering,
-        links: &links,
         mode: opts.tracked_changes,
     };
-    let mut out = read_body(&xml, &env, &mut warn)?;
+    let mut out = read_content(&mut pkg, &env, &mut warn)?;
     out.doc.compat = compat;
+    out.doc.even_and_odd_headers = even_odd;
 
     warn.opc(pkg.warnings());
     warn.add(W::InvalidCharsRemoved, pkg.invalid_chars_removed());
@@ -141,7 +131,7 @@ pub fn read_docx(bytes: &[u8], opts: &DocxReadOptions) -> Result<DocxImport, Doc
     Ok(DocxImport {
         source: out.doc,
         styles: styles.profile,
-        assets: BTreeMap::new(),
+        assets: out.assets,
         warnings: warn.finish(),
         tracked_changes_found: out.tracked_found,
     })

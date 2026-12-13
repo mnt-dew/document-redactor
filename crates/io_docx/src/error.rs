@@ -27,6 +27,8 @@ pub enum XmlError {
     AttributeTooLong,
     /// Текстовый узел длиннее лимита: `limits_exceeded`.
     TextTooLong,
+    /// `mc:MustUnderstand` требует непонятного пространства имён: `unsupported_format` (ADR-0008).
+    MustUnderstand,
 }
 
 impl fmt::Display for XmlError {
@@ -41,6 +43,7 @@ impl fmt::Display for XmlError {
             Self::TooManyAttributes => "слишком много атрибутов у элемента",
             Self::AttributeTooLong => "слишком длинное значение атрибута",
             Self::TextTooLong => "слишком длинный текстовый узел",
+            Self::MustUnderstand => "документ требует возможностей, которые не поддерживаются",
         })
     }
 }
@@ -92,6 +95,8 @@ pub enum UnsupportedFormat {
     NotWordDocument,
     /// Кодировка XML-части не UTF-8/UTF-16.
     Encoding,
+    /// Документ требует (`mc:MustUnderstand`) возможностей, которых приложение не понимает.
+    MustUnderstand,
 }
 
 impl UnsupportedFormat {
@@ -115,6 +120,10 @@ impl UnsupportedFormat {
                 "Часть документа записана в неподдерживаемой кодировке. Пересохраните документ в \
                  Word как .docx."
             }
+            Self::MustUnderstand => {
+                "Документ требует возможностей Word, которые приложение не поддерживает, и не может \
+                 быть открыт без искажений. Сохраните документ в Word без них и откройте снова."
+            }
         }
     }
 }
@@ -128,6 +137,8 @@ pub enum ContentLimit {
     Atoms,
     /// Всего блоков, строк и ячеек таблиц больше предела.
     Elements,
+    /// Сносок больше предела.
+    Footnotes,
 }
 
 impl fmt::Display for ContentLimit {
@@ -136,6 +147,7 @@ impl fmt::Display for ContentLimit {
             Self::Paragraphs => "число абзацев",
             Self::Atoms => "число элементов содержимого",
             Self::Elements => "число элементов таблиц",
+            Self::Footnotes => "число сносок",
         })
     }
 }
@@ -200,6 +212,9 @@ impl DocxError {
     pub(crate) fn xml(error: XmlError, part: &str) -> Self {
         if error == XmlError::UnsupportedEncoding {
             return Self::Unsupported(UnsupportedFormat::Encoding);
+        }
+        if error == XmlError::MustUnderstand {
+            return Self::Unsupported(UnsupportedFormat::MustUnderstand);
         }
         Self::Xml {
             error,

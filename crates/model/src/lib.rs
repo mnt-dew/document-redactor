@@ -41,7 +41,8 @@ pub use props::{
 pub use rdk::{Asset, RdkError, RdkFile, RdkRead, RdkWarning};
 pub use source::{
     AutoNumber, ImportWarning, ImportWarningCode, RdkBookmark, SectionBreak, SourceBlock,
-    SourceCell, SourceDocument, SourceParagraph, SourceRow, SourceSection, SourceTable,
+    SourceCell, SourceDocument, SourceFootnote, SourceHeaderFooter, SourceHfRefs, SourceParagraph,
+    SourceRow, SourceSection, SourceTable,
 };
 pub use style::{Style, StyleKind, StyleProfile};
 pub use validate::{Invariant, Rule};

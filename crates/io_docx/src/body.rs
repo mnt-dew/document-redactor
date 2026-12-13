@@ -1,4 +1,5 @@
-//! `word/document.xml` → `SourceDocument` (S1-13; IO-1, MODEL-1; ADR-0008, п. 4 перечня).
+//! Содержимое DOCX → `SourceDocument` (S1-13, S1-14; IO-1, IO-7, PARSE-3, MODEL-1; ADR-0008,
+//! п. 4 перечня).
 //!
 //! Разбор потоковый, без дерева DOM. Что делает:
 //! - абзацы, фрагменты (`w:r`) с прямым форматированием, `w:tab`, `w:br`, мягкий перенос,
@@ -10,39 +11,57 @@
 //! - закладки `_rdk…` → `id_hint`/`kind_hint`, стили профиля → `kind_hint`;
 //! - таблицы (`gridSpan`, `vMerge`, вложенные до глубины 4: глубже — текст ячеек выносится в
 //!   родительскую ячейку с предупреждением `nestingTooDeep`);
-//! - разделы (`w:sectPr` в абзаце и в конце тела);
+//! - разделы (`w:sectPr` в абзаце и в конце тела) и их колонтитулы (`default`/`first`/`even`);
+//! - сноски и концевые сноски (`footnotes.xml`, `endnotes.xml`; разделители пропускаются);
+//! - изображения (`w:drawing`, VML `w:pict` с `v:imagedata`): формат по сигнатуре, хранятся как
+//!   есть, `assets/<sha256>.<ext>` ([`crate::image`]); плавающие становятся встроенными;
+//! - исправления (`ins`/`del`/`moveFrom`/`moveTo`, метка абзаца, строки и ячейки таблиц,
+//!   `rPrChange`/`pPrChange`/`tcPrChange`/`tblGridChange`/`sectPrChange`) — по режиму
+//!   [`TrackedChanges`];
 //! - номера автонумерации: `numPr` стиля раскрывается по цепочке `basedOn` здесь, затем
 //!   абзац подаётся отрисовщику (S1-12) в порядке документа;
 //! - NFC, недопустимые символы удаляются, значения приводятся к допустимым для `validate()`.
 //!
-//! Изображения, сноски, колонтитулы и примечания — S1-14: их элементы отбрасываются **с
-//! предупреждением**, молчаливых потерь нет.
+//! Примечания и OLE/формулы/`altChunk` отбрасываются **с предупреждением**: молчаливых потерь
+//! нет.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use rdk_model::validate::MAX_IMAGE_SIDE;
 use rdk_model::{
-    AutoNumber, CeId, CeKind, FieldKind, ImportWarningCode as W, Inline, LayoutCompat,
-    NumberSeparator, PageSetup, ParagraphProps, RdkBookmark, RunProps, SourceBlock, SourceCell,
-    SourceDocument, SourceParagraph, SourceRow, SourceSection, SourceTable, StyleId, VMerge,
-    canonicalize, link::link_allowed,
+    Asset, AssetId, AutoNumber, CeId, CeKind, FieldKind, ImportWarningCode as W, Inline,
+    LayoutCompat, NumberSeparator, PageSetup, ParagraphProps, RdkBookmark, RunProps, SourceBlock,
+    SourceCell, SourceDocument, SourceFootnote, SourceHeaderFooter, SourceHfRefs, SourceParagraph,
+    SourceRow, SourceSection, SourceTable, StyleId, VMerge, canonicalize, link::link_allowed,
+    rdk::asset_id_for,
 };
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 use crate::error::{ContentLimit, DocxError, XmlError};
+use crate::image::{ImageError, sniff};
 use crate::mc::{MC_NS, read_alternate};
 use crate::numbering::{Numbering, NumberingRenderer, ParagraphNum, Suff};
+use crate::opc::{Package, Relationship, Target};
 use crate::props::{
-    NumRef, ParsedPPr, ParsedSect, PropsReport, ThemeFonts, W_NS, clean_text, int, len, read_ppr,
-    read_rpr, read_sect_pr, skip_subtree,
+    NumRef, ParsedPPr, ParsedSect, PropsReport, R_NS, ThemeFonts, W_NS, clean_text, int, len,
+    read_ppr, read_rpr, read_sect_pr, skip_subtree,
 };
 use crate::styles::{ImportedStyles, normalize_style_id};
 use crate::warnings::Warnings;
 use crate::xml::{Element, XmlEvent, XmlReader};
 
-/// Пространство имён отношений (`r:id`).
-const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 /// Пространство имён формул Office Math.
 const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+/// Пространство имён DrawingML (`a:`).
+const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+/// Пространство имён рисунков в тексте (`wp:`).
+const WP_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+/// Идентификатор `a:graphicData` для обычной картинки.
+const PIC_URI: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+/// Пространство имён VML.
+const VML_NS: &str = "urn:schemas-microsoft-com:vml";
+/// Начало типа связи пакета.
+const REL_BASE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 
 /// Предел абзацев документа (ADR-0005 п. 4).
 pub const MAX_PARAGRAPHS: u32 = 200_000;
@@ -55,6 +74,8 @@ pub const MAX_ATOMS: usize = 1_000_000;
 pub const MAX_TABLE_DEPTH: u32 = 4;
 /// Предел граф сетки и `gridSpan` (ADR-0005 п. 4).
 pub const MAX_GRID: usize = 64;
+/// Предел сносок и концевых сносок вместе (S1-14).
+pub const MAX_NOTES: usize = 50_000;
 /// Предел вложенных составных полей в абзаце.
 const MAX_FIELD_DEPTH: usize = 64;
 /// Предел длины кода поля, символов.
@@ -63,8 +84,13 @@ const MAX_INSTR: usize = 4096;
 const MAX_LINK: usize = 4096;
 /// Предел цепочки `basedOn` при раскрытии `numPr` стиля (как в модели).
 const MAX_BASED_ON: usize = 32;
+/// Предел длины замещающего текста изображения, символов.
+const MAX_ALT: usize = 1000;
+/// EMU в пикселе при 96 dpi (размер изображения, когда в документе его нет).
+const EMU_PER_PX: i64 = 9525;
 
-/// Режим обработки непринятых исправлений (`w:ins`/`w:del`/`w:moveFrom`/`w:moveTo`).
+/// Режим обработки непринятых исправлений (`w:ins`/`w:del`/`w:moveFrom`/`w:moveTo`, метка
+/// абзаца, строки и ячейки таблиц, `*PrChange`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TrackedChanges {
     /// Не решать за пользователя: импорт возвращает число исправлений (содержимое — как при
@@ -73,7 +99,7 @@ pub enum TrackedChanges {
     Fail,
     /// Принять все: вставленное остаётся, удалённое пропадает.
     AcceptAll,
-    /// Отклонить все: вставленное пропадает, удалённое возвращается.
+    /// Отклонить все: вставленное пропадает, удалённое возвращается, свойства — прежние.
     RejectAll,
 }
 
@@ -82,6 +108,8 @@ pub enum TrackedChanges {
 pub(crate) enum BodyErr {
     Xml(XmlError),
     Limit(ContentLimit),
+    /// Ошибка пакета при чтении связанной части (изображение, колонтитул, сноски).
+    Docx(DocxError),
 }
 
 impl From<XmlError> for BodyErr {
@@ -90,13 +118,17 @@ impl From<XmlError> for BodyErr {
     }
 }
 
+impl From<DocxError> for BodyErr {
+    fn from(e: DocxError) -> Self {
+        Self::Docx(e)
+    }
+}
+
 /// Входные данные разбора содержимого.
 pub(crate) struct BodyEnv<'a> {
     pub styles: &'a ImportedStyles,
     pub theme: &'a ThemeFonts,
     pub numbering: &'a Numbering,
-    /// `r:id` → внешний адрес (`TargetMode="External"`, тип `hyperlink`).
-    pub links: &'a HashMap<String, String>,
     pub mode: TrackedChanges,
 }
 
@@ -104,26 +136,18 @@ pub(crate) struct BodyEnv<'a> {
 pub(crate) struct BodyOut {
     pub doc: SourceDocument,
     pub tracked_found: u32,
+    pub assets: BTreeMap<AssetId, Asset>,
 }
 
-/// Разбирает `document.xml`.
-pub(crate) fn read_body(
-    xml: &str,
+/// Разбирает содержимое пакета: сноски, основную часть, колонтитулы разделов.
+pub(crate) fn read_content(
+    pkg: &mut Package<'_>,
     env: &BodyEnv<'_>,
     warn: &mut Warnings,
 ) -> Result<BodyOut, DocxError> {
-    let mut r = XmlReader::new(xml);
-    let part = "word/document.xml";
-    let mut imp = Importer::new(env, warn);
-    imp.run(&mut r).map_err(|e| match e {
-        BodyErr::Xml(x) => DocxError::xml(x, part),
-        BodyErr::Limit(l) => DocxError::Limit(l),
-    })?;
-    imp.warn
-        .add(W::InvalidCharsRemoved, r.invalid_chars_removed());
-    if r.is_strict() {
-        imp.warn.one(W::StrictOoxml);
-    }
+    let main = pkg.main_part().to_owned();
+    let mut imp = Importer::new(env, warn, pkg, main);
+    imp.run_all().map_err(|e| imp.lift(e))?;
     Ok(imp.finish())
 }
 
@@ -165,16 +189,52 @@ struct RunState {
     buf: String,
 }
 
-struct Importer<'a, 'w> {
+/// Разобранный абзац до построения: ждёт, не сольётся ли он со следующим (метка абзаца).
+struct RawPara {
+    content: Vec<Inline>,
+    bookmarks: Vec<RdkBookmark>,
+    ppr: ParsedPPr,
+}
+
+/// Принятое изображение: имя в `assets/` и размер в пикселях (если известен).
+type LoadedImage = (AssetId, Option<(u32, u32)>);
+
+/// Что известно об изображении в `w:drawing`/`w:pict`.
+#[derive(Default)]
+struct PicInfo {
+    floating: bool,
+    cx: Option<i64>,
+    cy: Option<i64>,
+    descr: Option<String>,
+    title: Option<String>,
+    /// Объектов, кроме картинки (фигуры, текстовые рамки, диаграммы), или несколько картинок.
+    other: bool,
+    pics: u32,
+    embed: Option<String>,
+    /// Картинка не встроена, а связана (`r:link`).
+    linked: bool,
+    cropped: bool,
+}
+
+struct Importer<'a, 'w, 'p> {
     env: &'a BodyEnv<'a>,
     warn: &'w mut Warnings,
+    pkg: &'w mut Package<'p>,
+    main: String,
+    /// Имя разбираемой части (для сообщений об ошибке).
+    cur_part: String,
+    /// Связи основной части (колонтитулы).
+    main_rels: HashMap<String, Relationship>,
+    /// Связи разбираемой части: `r:id` → связь.
+    rels: HashMap<String, Relationship>,
+    /// `r:id` → внешний адрес разбираемой части (`TargetMode="External"`, тип `hyperlink`).
+    links: HashMap<String, String>,
     renderer: NumberingRenderer<'a>,
     /// `w:styleId` стиля абзаца по умолчанию.
     default_docx_id: Option<String>,
     /// Итоговый `numPr` стиля с учётом `basedOn`.
     style_num: HashMap<StyleId, Option<NumRef>>,
     seen_ids: HashSet<CeId>,
-    index: u32,
     paragraphs: u32,
     elements: u32,
     tracked: u32,
@@ -187,10 +247,31 @@ struct Importer<'a, 'w> {
     section_ends: Vec<(usize, ParsedSect)>,
     final_sect: Option<ParsedSect>,
     base_page: PageSetup,
+    /// Абзацы с удалённой меткой ждут следующего абзаца своего контейнера (слой на контейнер).
+    carry: Vec<Option<RawPara>>,
+    /// Идёт разбор сноски или колонтитула: ссылки на сноски недопустимы.
+    in_part: bool,
+    /// Определения сносок и концевых сносок: (концевая?, `w:id`) → блоки.
+    note_defs: HashMap<(bool, i64), Vec<SourceBlock>>,
+    footnotes: Vec<SourceFootnote>,
+    synth: u64,
+    hf_parts: Vec<SourceHeaderFooter>,
+    hf_by_part: HashMap<String, Option<u32>>,
+    assets: BTreeMap<AssetId, Asset>,
+    img_cache: HashMap<String, Option<LoadedImage>>,
+    /// В таблице удалены строки или ячейки (нужно поправить `vMerge`).
+    removed_in_table: bool,
+    comments_part: bool,
+    sections_out: Vec<SourceSection>,
 }
 
-impl<'a, 'w> Importer<'a, 'w> {
-    fn new(env: &'a BodyEnv<'a>, warn: &'w mut Warnings) -> Self {
+impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
+    fn new(
+        env: &'a BodyEnv<'a>,
+        warn: &'w mut Warnings,
+        pkg: &'w mut Package<'p>,
+        main: String,
+    ) -> Self {
         let default_docx_id = env.styles.default_paragraph.as_ref().and_then(|s| {
             env.styles
                 .ids
@@ -201,11 +282,16 @@ impl<'a, 'w> Importer<'a, 'w> {
         Self {
             env,
             warn,
+            pkg,
+            cur_part: main.clone(),
+            main,
+            main_rels: HashMap::new(),
+            rels: HashMap::new(),
+            links: HashMap::new(),
             renderer: env.numbering.renderer(),
             default_docx_id,
             style_num: HashMap::new(),
             seen_ids: HashSet::new(),
-            index: 0,
             paragraphs: 0,
             elements: 0,
             tracked: 0,
@@ -215,7 +301,188 @@ impl<'a, 'w> Importer<'a, 'w> {
             section_ends: Vec::new(),
             final_sect: None,
             base_page: env.styles.profile.page,
+            carry: Vec::new(),
+            in_part: false,
+            note_defs: HashMap::new(),
+            footnotes: Vec::new(),
+            synth: 0,
+            hf_parts: Vec::new(),
+            hf_by_part: HashMap::new(),
+            assets: BTreeMap::new(),
+            img_cache: HashMap::new(),
+            removed_in_table: false,
+            comments_part: false,
+            sections_out: Vec::new(),
         }
+    }
+
+    fn lift(&self, e: BodyErr) -> DocxError {
+        match e {
+            BodyErr::Xml(x) => DocxError::xml(x, &self.cur_part),
+            BodyErr::Limit(l) => DocxError::Limit(l),
+            BodyErr::Docx(d) => d,
+        }
+    }
+
+    /// Все части содержимого: сноски, основная часть, колонтитулы разделов.
+    fn run_all(&mut self) -> Result<(), BodyErr> {
+        let main = self.main.clone();
+        let rels = self.pkg.relationships(&main)?;
+        self.comments_part = rels
+            .iter()
+            .any(|r| r.rel_type == format!("{REL_BASE}comments"));
+        self.main_rels = rels.into_iter().map(|r| (r.id.clone(), r)).collect();
+        self.read_notes("footnotes", false)?;
+        self.read_notes("endnotes", true)?;
+        self.begin_part(&main)?;
+        let xml = self.pkg.read_xml_part(&main)?;
+        let mut r = XmlReader::new(&xml);
+        self.run(&mut r)?;
+        self.end_part(&r);
+        if self.comments_part && !self.warn.has(W::CommentsDropped) {
+            self.warn.one(W::CommentsDropped);
+        }
+        // Сноски без ссылки из тела пропадают; если в документе были исправления, это следствие
+        // удалённых ссылок и уже учтено в `trackedChanges…`.
+        if !self.note_defs.is_empty() && self.tracked == 0 {
+            self.warn.add(
+                W::UnknownContentDropped,
+                u32::try_from(self.note_defs.len()).unwrap_or(u32::MAX),
+            );
+        }
+        Ok(())
+    }
+
+    /// Переключение на часть: имя, связи, внешние адреса.
+    fn begin_part(&mut self, name: &str) -> Result<(), BodyErr> {
+        self.cur_part = name.to_owned();
+        let rels = self.pkg.relationships(name)?;
+        self.links = rels
+            .iter()
+            .filter_map(|r| match &r.target {
+                Target::External(url) if r.rel_type == format!("{REL_BASE}hyperlink") => {
+                    Some((r.id.clone(), url.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        self.rels = rels.into_iter().map(|r| (r.id.clone(), r)).collect();
+        Ok(())
+    }
+
+    /// Итоги разбора части: недопустимые символы и Strict.
+    fn end_part(&mut self, r: &XmlReader<'_>) {
+        self.warn
+            .add(W::InvalidCharsRemoved, r.invalid_chars_removed());
+        if r.is_strict() && !self.warn.has(W::StrictOoxml) {
+            self.warn.one(W::StrictOoxml);
+        }
+    }
+
+    /// Первая внутренняя часть основной части по типу связи.
+    fn main_part_of(&self, kind: &str) -> Option<String> {
+        let mut rels: Vec<&Relationship> = self
+            .main_rels
+            .values()
+            .filter(|r| r.rel_type == format!("{REL_BASE}{kind}"))
+            .collect();
+        rels.sort_by(|a, b| a.id.cmp(&b.id));
+        rels.into_iter().find_map(|r| match &r.target {
+            Target::Internal(n) => Some(n.clone()),
+            Target::External(_) => None,
+        })
+    }
+
+    /// `footnotes.xml`/`endnotes.xml`: определения сносок. В порядок документа они попадают по
+    /// порядку ссылок из тела.
+    fn read_notes(&mut self, kind: &str, endnote: bool) -> Result<(), BodyErr> {
+        let Some(name) = self.main_part_of(kind) else {
+            return Ok(());
+        };
+        if !self.pkg.has_part(&name) {
+            self.warn.one(W::PartUnreadable);
+            return Ok(());
+        }
+        self.begin_part(&name)?;
+        let xml = self.pkg.read_xml_part(&name)?;
+        let mut r = XmlReader::new(&xml);
+        let (root, item) = if endnote {
+            ("endnotes", "endnote")
+        } else {
+            ("footnotes", "footnote")
+        };
+        match r.next_event()? {
+            Some(XmlEvent::Start(e)) if e.is(W_NS, root) => {}
+            _ => return Err(XmlError::Malformed.into()),
+        }
+        self.in_part = true;
+        let saved = std::mem::replace(&mut self.renderer, self.env.numbering.renderer());
+        loop {
+            match r.next_event()? {
+                None => return Err(XmlError::Malformed.into()),
+                Some(XmlEvent::End) => break,
+                Some(XmlEvent::Text(_)) => {}
+                Some(XmlEvent::Start(e)) => {
+                    if !e.is(W_NS, item) {
+                        skip_subtree(&mut r)?;
+                        continue;
+                    }
+                    let id = int(e.attr(W_NS, "id"), &mut PropsReport::default());
+                    let special = matches!(
+                        e.attr(W_NS, "type").map(str::trim),
+                        Some("separator" | "continuationSeparator" | "continuationNotice")
+                    );
+                    match id {
+                        Some(id) if !special => {
+                            if self.note_defs.len() >= MAX_NOTES {
+                                return Err(BodyErr::Limit(ContentLimit::Footnotes));
+                            }
+                            let blocks = self.container(&mut r)?;
+                            if self.note_defs.insert((endnote, id), blocks).is_some() {
+                                self.warn.one(W::UnknownContentDropped);
+                            }
+                        }
+                        _ => skip_subtree(&mut r)?,
+                    }
+                }
+            }
+        }
+        self.warn.numbering(&self.renderer.warnings());
+        self.renderer = saved;
+        self.in_part = false;
+        self.end_part(&r);
+        Ok(())
+    }
+
+    /// Блоки одного контейнера (сноска, колонтитул) до его конца; незакрытые закладки пропадают
+    /// с предупреждением.
+    fn container(&mut self, r: &mut XmlReader<'_>) -> Result<Vec<SourceBlock>, BodyErr> {
+        let mut out = Vec::new();
+        self.carry.push(None);
+        self.blocks_in(r, &mut out, 0, false)?;
+        self.flush_carry(&mut out, false);
+        self.carry.pop();
+        self.drop_pending();
+        Ok(out)
+    }
+
+    fn drop_pending(&mut self) {
+        let n = u32::try_from(self.pending.len()).unwrap_or(u32::MAX);
+        self.warn.add(W::BookmarkOrphaned, n);
+        self.pending.clear();
+    }
+
+    /// Временный UUID сноски без закладки (`parser` назначит свой).
+    fn synth_id(&mut self) -> Option<CeId> {
+        for _ in 0..64 {
+            self.synth = self.synth.saturating_add(1);
+            if let Some(id) = CeId::parse(&format!("53594e46-0000-4000-8000-{:012x}", self.synth))
+                && !self.seen_ids.contains(&id)
+            {
+                return Some(id);
+            }
+        }
+        None
     }
 
     fn finish(mut self) -> BodyOut {
@@ -225,21 +492,37 @@ impl<'a, 'w> Importer<'a, 'w> {
             TrackedChanges::Fail => {}
         }
         self.warn.numbering(&self.renderer.warnings());
-        let blocks = std::mem::take(&mut self.blocks);
-        let sections = self.sections(blocks.len());
+        let mut blocks = std::mem::take(&mut self.blocks);
+        let sections = std::mem::take(&mut self.sections_out);
+        let mut footnotes = std::mem::take(&mut self.footnotes);
+        let mut hf = std::mem::take(&mut self.hf_parts);
+        // Номера блоков — сквозные в порядке: тело, сноски, колонтитулы.
+        let mut n = 0u32;
+        renumber(&mut blocks, &mut n);
+        for f in &mut footnotes {
+            renumber(&mut f.blocks, &mut n);
+        }
+        for h in &mut hf {
+            renumber(&mut h.blocks, &mut n);
+        }
         BodyOut {
             doc: SourceDocument {
                 blocks,
                 sections,
                 compat: LayoutCompat::default(),
+                footnotes,
+                headers_footers: hf,
+                even_and_odd_headers: false,
             },
             tracked_found: self.tracked,
+            assets: self.assets,
         }
     }
 
     /// Разделы: первый блок — сразу после конца предыдущего; последний раздел — по `sectPr`
-    /// тела. Раздел без блоков (последний абзац уже закрыл раздел) отбрасывается.
-    fn sections(&mut self, n_blocks: usize) -> Vec<SourceSection> {
+    /// тела. Раздел без блоков (последний абзац уже закрыл раздел) отбрасывается. Колонтитулы
+    /// раздела, которых в нём нет, наследуются от предыдущего (как в Word).
+    fn build_sections(&mut self, n_blocks: usize) -> Result<Vec<SourceSection>, BodyErr> {
         let ends = std::mem::take(&mut self.section_ends);
         let mut rep = PropsReport::default();
         let mut out = Vec::new();
@@ -249,17 +532,39 @@ impl<'a, 'w> Importer<'a, 'w> {
             .final_sect
             .take()
             .or_else(|| (!ends.is_empty()).then(ParsedSect::default));
-        let all = ends
+        let all: Vec<(Option<usize>, ParsedSect)> = ends
             .into_iter()
             .map(|(end, s)| (Some(end), s))
-            .chain(tail.map(|s| (None, s)));
+            .chain(tail.map(|s| (None, s)))
+            .collect();
+        let mut inherit: [Option<u32>; 6] = [None; 6];
         for (end, s) in all {
+            let s = if self.env.mode == TrackedChanges::RejectAll {
+                s.reverted()
+            } else {
+                s
+            };
+            for (i, slot) in inherit.iter_mut().enumerate() {
+                if let Some(rid) = s.hf.get(i).and_then(Option::as_ref) {
+                    *slot = self.hf_index(rid)?;
+                }
+            }
             if start < n_blocks {
                 out.push(SourceSection {
                     first_block: u32::try_from(start).unwrap_or(u32::MAX),
                     page: s.page(&self.base_page, &mut rep),
                     title_page: s.title_page,
                     break_kind: s.break_kind,
+                    headers: SourceHfRefs {
+                        default: inherit[0],
+                        first: inherit[1],
+                        even: inherit[2],
+                    },
+                    footers: SourceHfRefs {
+                        default: inherit[3],
+                        first: inherit[4],
+                        even: inherit[5],
+                    },
                 });
             }
             if let Some(e) = end {
@@ -267,7 +572,56 @@ impl<'a, 'w> Importer<'a, 'w> {
             }
         }
         self.warn.props(&rep);
-        out
+        Ok(out)
+    }
+
+    /// Колонтитул по `r:id` из `w:headerReference`/`w:footerReference`: индекс в списке
+    /// колонтитулов; одна часть разбирается один раз, сколько бы разделов на неё ни ссылалось.
+    fn hf_index(&mut self, rid: &str) -> Result<Option<u32>, BodyErr> {
+        let Some(rel) = self.main_rels.get(rid).cloned() else {
+            self.warn.one(W::PartUnreadable);
+            return Ok(None);
+        };
+        let header = rel.rel_type == format!("{REL_BASE}header");
+        let Target::Internal(name) = rel.target else {
+            self.warn.one(W::PartUnreadable);
+            return Ok(None);
+        };
+        if !header && rel.rel_type != format!("{REL_BASE}footer") {
+            self.warn.one(W::PartUnreadable);
+            return Ok(None);
+        }
+        if let Some(v) = self.hf_by_part.get(&name) {
+            return Ok(*v);
+        }
+        let idx = self.read_hf(&name, header)?;
+        self.hf_by_part.insert(name, idx);
+        Ok(idx)
+    }
+
+    fn read_hf(&mut self, name: &str, header: bool) -> Result<Option<u32>, BodyErr> {
+        if !self.pkg.has_part(name) {
+            self.warn.one(W::PartUnreadable);
+            return Ok(None);
+        }
+        self.begin_part(name)?;
+        let xml = self.pkg.read_xml_part(name)?;
+        let mut r = XmlReader::new(&xml);
+        let root = if header { "hdr" } else { "ftr" };
+        match r.next_event()? {
+            Some(XmlEvent::Start(e)) if e.is(W_NS, root) => {}
+            _ => return Err(XmlError::Malformed.into()),
+        }
+        self.in_part = true;
+        let saved = std::mem::replace(&mut self.renderer, self.env.numbering.renderer());
+        let blocks = self.container(&mut r)?;
+        self.warn.numbering(&self.renderer.warnings());
+        self.renderer = saved;
+        self.in_part = false;
+        self.end_part(&r);
+        let idx = u32::try_from(self.hf_parts.len()).unwrap_or(u32::MAX);
+        self.hf_parts.push(SourceHeaderFooter { blocks });
+        Ok(Some(idx))
     }
 
     fn run(&mut self, r: &mut XmlReader<'_>) -> Result<(), BodyErr> {
@@ -278,12 +632,16 @@ impl<'a, 'w> Importer<'a, 'w> {
         loop {
             match r.next_event()? {
                 None => return Err(XmlError::Malformed.into()),
-                Some(XmlEvent::End) => return Ok(()),
+                Some(XmlEvent::End) => break,
                 Some(XmlEvent::Text(_)) => {}
                 Some(XmlEvent::Start(e)) => {
                     if e.is(W_NS, "body") {
                         let mut top = Vec::new();
+                        self.carry.push(None);
                         self.blocks_in(r, &mut top, 0, true)?;
+                        self.flush_carry(&mut top, true);
+                        self.carry.pop();
+                        self.drop_pending();
                         self.blocks = top;
                     } else {
                         skip_subtree(r)?;
@@ -291,6 +649,9 @@ impl<'a, 'w> Importer<'a, 'w> {
                 }
             }
         }
+        let n = self.blocks.len();
+        self.sections_out = self.build_sections(n)?;
+        Ok(())
     }
 
     // ---------- блоки ----------
@@ -323,12 +684,26 @@ impl<'a, 'w> Importer<'a, 'w> {
         top: bool,
     ) -> Result<(), BodyErr> {
         if e.is(W_NS, "p") {
-            let (p, sect) = self.paragraph(r)?;
-            out.push(SourceBlock::Paragraph(p));
-            if top && let Some(s) = sect {
-                self.section_ends.push((out.len().saturating_sub(1), s));
+            let mut raw = self.paragraph_raw(r)?;
+            // Метка абзаца удалена (при принятии) или вставлена (при отклонении): абзац сливается
+            // со следующим абзацем контейнера, и его свойства — свойства следующего (Word).
+            let merge = match self.env.mode {
+                TrackedChanges::RejectAll => raw.ppr.mark_ins,
+                _ => raw.ppr.mark_del,
+            };
+            if let Some(mut c) = self.carry.last_mut().and_then(Option::take) {
+                c.content.append(&mut raw.content);
+                c.bookmarks.append(&mut raw.bookmarks);
+                raw.content = c.content;
+                raw.bookmarks = c.bookmarks;
+            }
+            if merge && let Some(slot) = self.carry.last_mut() {
+                *slot = Some(raw);
+            } else {
+                self.push_para(raw, out, top);
             }
         } else if e.is(W_NS, "tbl") {
+            self.flush_carry(out, top);
             let t = self.table(r, depth + 1)?;
             if t.rows.is_empty() {
                 // Без строк и ячеек таблицу `validate()` не примет.
@@ -347,7 +722,9 @@ impl<'a, 'w> Importer<'a, 'w> {
         } else if e.is(W_NS, "sdt") {
             self.sdt_blocks(r, out, depth, top)?;
         } else if e.is(W_NS, "sectPr") && top && depth == 0 {
-            self.final_sect = Some(read_sect_pr(r)?);
+            let s = read_sect_pr(r)?;
+            self.tracked += s.tracked;
+            self.final_sect = Some(s);
         } else if e.is(W_NS, "customXml") || e.is(W_NS, "smartTag") {
             self.blocks_in(r, out, depth, top)?;
         } else if e.is(MC_NS, "AlternateContent") {
@@ -403,10 +780,20 @@ impl<'a, 'w> Importer<'a, 'w> {
         }
     }
 
-    fn next_index(&mut self) -> u32 {
-        let i = self.index;
-        self.index = self.index.saturating_add(1);
-        i
+    /// Строит абзац и кладёт его в `out`; `sectPr` абзаца закрывает раздел.
+    fn push_para(&mut self, raw: RawPara, out: &mut Vec<SourceBlock>, top: bool) {
+        let (p, sect) = self.build_raw(raw);
+        out.push(SourceBlock::Paragraph(p));
+        if top && let Some(s) = sect {
+            self.section_ends.push((out.len().saturating_sub(1), s));
+        }
+    }
+
+    /// Абзац, ждавший следующего, а следующего нет (конец контейнера, таблица): остаётся как есть.
+    fn flush_carry(&mut self, out: &mut Vec<SourceBlock>, top: bool) {
+        if let Some(raw) = self.carry.last_mut().and_then(Option::take) {
+            self.push_para(raw, out, top);
+        }
     }
 
     fn count_element(&mut self) -> Result<(), BodyErr> {
@@ -422,11 +809,15 @@ impl<'a, 'w> Importer<'a, 'w> {
     fn table(&mut self, r: &mut XmlReader<'_>, depth: u32) -> Result<SourceTable, BodyErr> {
         self.count_element()?;
         let mut t = SourceTable {
-            index: self.next_index(),
+            index: 0,
             grid: Vec::new(),
             rows: Vec::new(),
         };
+        let outer_removed = std::mem::replace(&mut self.removed_in_table, false);
         self.table_children(r, &mut t, depth)?;
+        if std::mem::replace(&mut self.removed_in_table, outer_removed) {
+            fix_vmerge(&mut t);
+        }
         let before = t.rows.len();
         t.rows.retain(|r| !r.cells.is_empty());
         if t.rows.len() != before {
@@ -468,8 +859,9 @@ impl<'a, 'w> Importer<'a, 'w> {
                     if e.is(W_NS, "tblGrid") {
                         self.grid(r, t)?;
                     } else if e.is(W_NS, "tr") {
-                        let row = self.row(r, depth)?;
-                        t.rows.push(row);
+                        if let Some(row) = self.row(r, depth)? {
+                            t.rows.push(row);
+                        }
                     } else if e.is(W_NS, "sdt") {
                         // `w:sdt` вокруг строк: раскрывается.
                         loop {
@@ -488,11 +880,23 @@ impl<'a, 'w> Importer<'a, 'w> {
                         }
                     } else if e.is(W_NS, "bookmarkStart") {
                         self.pending_bookmark(r, &e)?;
-                    } else {
-                        // `tblPr`, `tblPrEx`: оформление таблицы в модели не хранится.
-                        if e.is(W_NS, "tblPrChange") {
-                            self.tracked += 1;
+                    } else if e.is(W_NS, "tblPr") {
+                        // Оформление таблицы в модели не хранится; исправление считается.
+                        loop {
+                            match r.next_event()? {
+                                None => return Err(XmlError::Malformed.into()),
+                                Some(XmlEvent::End) => break,
+                                Some(XmlEvent::Text(_)) => {}
+                                Some(XmlEvent::Start(c)) => {
+                                    if c.is(W_NS, "tblPrChange") {
+                                        self.tracked += 1;
+                                    }
+                                    skip_subtree(r)?;
+                                }
+                            }
                         }
+                    } else {
+                        // `tblPrEx` и прочее: в модели не хранится.
                         skip_subtree(r)?;
                     }
                 }
@@ -502,6 +906,7 @@ impl<'a, 'w> Importer<'a, 'w> {
 
     fn grid(&mut self, r: &mut XmlReader<'_>, t: &mut SourceTable) -> Result<(), BodyErr> {
         let mut rep = PropsReport::default();
+        let mut old: Option<Vec<Option<rdk_model::Emu>>> = None;
         loop {
             match r.next_event()? {
                 None => return Err(XmlError::Malformed.into()),
@@ -509,26 +914,78 @@ impl<'a, 'w> Importer<'a, 'w> {
                 Some(XmlEvent::Text(_)) => {}
                 Some(XmlEvent::Start(e)) => {
                     if e.is(W_NS, "gridCol") {
-                        if t.grid.len() >= MAX_GRID {
-                            self.warn.one(W::TableGridTrimmed);
-                        } else {
-                            let w = int(e.attr(W_NS, "w"), &mut rep)
-                                .map(|v| len(v, 0, rdk_model::MAX_PAGE_SIDE, &mut rep));
-                            t.grid.push(w);
+                        self.grid_col(&e, &mut t.grid, &mut rep);
+                        skip_subtree(r)?;
+                    } else if e.is(W_NS, "tblGridChange") {
+                        // Прежняя сетка (`w:tblGridChange/w:tblGrid`): при отклонении — она.
+                        self.tracked += 1;
+                        let mut prev = Vec::new();
+                        loop {
+                            match r.next_event()? {
+                                None => return Err(XmlError::Malformed.into()),
+                                Some(XmlEvent::End) => break,
+                                Some(XmlEvent::Text(_)) => {}
+                                Some(XmlEvent::Start(g)) => {
+                                    if g.is(W_NS, "tblGrid") {
+                                        loop {
+                                            match r.next_event()? {
+                                                None => return Err(XmlError::Malformed.into()),
+                                                Some(XmlEvent::End) => break,
+                                                Some(XmlEvent::Text(_)) => {}
+                                                Some(XmlEvent::Start(c)) => {
+                                                    if c.is(W_NS, "gridCol") {
+                                                        self.grid_col(&c, &mut prev, &mut rep);
+                                                    }
+                                                    skip_subtree(r)?;
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        skip_subtree(r)?;
+                                    }
+                                }
+                            }
                         }
+                        old = Some(prev);
+                    } else {
+                        skip_subtree(r)?;
                     }
-                    skip_subtree(r)?;
                 }
             }
+        }
+        if self.env.mode == TrackedChanges::RejectAll
+            && let Some(prev) = old
+        {
+            t.grid = prev;
         }
         self.warn.props(&rep);
         Ok(())
     }
 
-    fn row(&mut self, r: &mut XmlReader<'_>, depth: u32) -> Result<SourceRow, BodyErr> {
+    fn grid_col(
+        &mut self,
+        e: &Element,
+        grid: &mut Vec<Option<rdk_model::Emu>>,
+        rep: &mut PropsReport,
+    ) {
+        if grid.len() >= MAX_GRID {
+            self.warn.one(W::TableGridTrimmed);
+        } else {
+            let w = int(e.attr(W_NS, "w"), rep).map(|v| len(v, 0, rdk_model::MAX_PAGE_SIDE, rep));
+            grid.push(w);
+        }
+    }
+
+    fn row(&mut self, r: &mut XmlReader<'_>, depth: u32) -> Result<Option<SourceRow>, BodyErr> {
         self.count_element()?;
         let mut row = SourceRow::default();
-        self.row_children(r, &mut row, depth)?;
+        let mut dropped = false;
+        self.row_children(r, &mut row, depth, &mut dropped)?;
+        if dropped {
+            // Строка вставлена (отклонение) или удалена (принятие): её нет.
+            self.removed_in_table = true;
+            return Ok(None);
+        }
         // Σ `gridSpan` не больше предела; лишнее содержимое переносится в последнюю ячейку.
         let mut sum = 0usize;
         let mut cells: Vec<SourceCell> = Vec::with_capacity(row.cells.len());
@@ -551,7 +1008,7 @@ impl<'a, 'w> Importer<'a, 'w> {
             cells.push(c);
         }
         row.cells = cells;
-        Ok(row)
+        Ok(Some(row))
     }
 
     fn row_children(
@@ -559,6 +1016,7 @@ impl<'a, 'w> Importer<'a, 'w> {
         r: &mut XmlReader<'_>,
         row: &mut SourceRow,
         depth: u32,
+        dropped: &mut bool,
     ) -> Result<(), BodyErr> {
         loop {
             match r.next_event()? {
@@ -566,9 +1024,20 @@ impl<'a, 'w> Importer<'a, 'w> {
                 Some(XmlEvent::End) => return Ok(()),
                 Some(XmlEvent::Text(_)) => {}
                 Some(XmlEvent::Start(e)) => {
-                    if e.is(W_NS, "tc") {
-                        let c = self.cell(r, depth)?;
-                        row.cells.push(c);
+                    if e.is(W_NS, "trPr") {
+                        let (ins, del) = self.row_marks(r)?;
+                        *dropped |= match self.env.mode {
+                            TrackedChanges::RejectAll => ins,
+                            _ => del,
+                        };
+                    } else if *dropped {
+                        // Строка не войдёт в документ: её содержимое не разбирается (и не
+                        // сдвигает нумерацию).
+                        skip_subtree(r)?;
+                    } else if e.is(W_NS, "tc") {
+                        if let Some(c) = self.cell(r, depth)? {
+                            row.cells.push(c);
+                        }
                     } else if e.is(W_NS, "sdt") {
                         loop {
                             match r.next_event()? {
@@ -577,7 +1046,7 @@ impl<'a, 'w> Importer<'a, 'w> {
                                 Some(XmlEvent::Text(_)) => {}
                                 Some(XmlEvent::Start(c)) => {
                                     if c.is(W_NS, "sdtContent") {
-                                        self.row_children(r, row, depth)?;
+                                        self.row_children(r, row, depth, dropped)?;
                                     } else {
                                         skip_subtree(r)?;
                                     }
@@ -586,8 +1055,6 @@ impl<'a, 'w> Importer<'a, 'w> {
                         }
                     } else if e.is(W_NS, "bookmarkStart") {
                         self.pending_bookmark(r, &e)?;
-                    } else if e.is(W_NS, "trPr") {
-                        self.count_marks(r, &["ins", "del", "trPrChange"])?;
                     } else {
                         skip_subtree(r)?;
                     }
@@ -596,15 +1063,23 @@ impl<'a, 'w> Importer<'a, 'w> {
         }
     }
 
-    /// Читает свойства (`trPr`) до конца, считая пометки исправлений с такими именами.
-    fn count_marks(&mut self, r: &mut XmlReader<'_>, names: &[&str]) -> Result<(), BodyErr> {
+    /// Читает `trPr` до конца: строка вставлена (`ins`, `moveTo`) или удалена (`del`,
+    /// `moveFrom`); `trPrChange` только считается (свойств строки в модели нет).
+    fn row_marks(&mut self, r: &mut XmlReader<'_>) -> Result<(bool, bool), BodyErr> {
+        let (mut ins, mut del) = (false, false);
         loop {
             match r.next_event()? {
                 None => return Err(XmlError::Malformed.into()),
-                Some(XmlEvent::End) => return Ok(()),
+                Some(XmlEvent::End) => return Ok((ins, del)),
                 Some(XmlEvent::Text(_)) => {}
                 Some(XmlEvent::Start(e)) => {
-                    if e.name.ns.as_ref() == W_NS && names.contains(&e.name.local.as_str()) {
+                    if e.is(W_NS, "ins") || e.is(W_NS, "moveTo") {
+                        ins = true;
+                        self.tracked += 1;
+                    } else if e.is(W_NS, "del") || e.is(W_NS, "moveFrom") {
+                        del = true;
+                        self.tracked += 1;
+                    } else if e.is(W_NS, "trPrChange") {
                         self.tracked += 1;
                     }
                     skip_subtree(r)?;
@@ -622,7 +1097,7 @@ impl<'a, 'w> Importer<'a, 'w> {
         Ok(())
     }
 
-    fn cell(&mut self, r: &mut XmlReader<'_>, depth: u32) -> Result<SourceCell, BodyErr> {
+    fn cell(&mut self, r: &mut XmlReader<'_>, depth: u32) -> Result<Option<SourceCell>, BodyErr> {
         self.count_element()?;
         let mut cell = SourceCell {
             grid_span: 1,
@@ -630,6 +1105,8 @@ impl<'a, 'w> Importer<'a, 'w> {
             content: Vec::new(),
         };
         let mut content = Vec::new();
+        let mut dropped = false;
+        self.carry.push(None);
         loop {
             match r.next_event()? {
                 None => return Err(XmlError::Malformed.into()),
@@ -637,63 +1114,117 @@ impl<'a, 'w> Importer<'a, 'w> {
                 Some(XmlEvent::Text(_)) => {}
                 Some(XmlEvent::Start(e)) => {
                     if e.is(W_NS, "tcPr") {
-                        self.cell_props(r, &mut cell)?;
+                        dropped = self.cell_props(r, &mut cell)?;
+                    } else if dropped {
+                        skip_subtree(r)?;
                     } else {
                         self.block_child(r, &e, &mut content, depth, false)?;
                     }
                 }
             }
         }
+        self.flush_carry(&mut content, false);
+        self.carry.pop();
+        // Закладка `_rdk…` в ячейке привязывается только к абзацу этой же ячейки.
+        self.drop_pending();
+        if dropped {
+            self.removed_in_table = true;
+            return Ok(None);
+        }
         cell.content = content;
-        Ok(cell)
+        Ok(Some(cell))
     }
 
-    fn cell_props(&mut self, r: &mut XmlReader<'_>, cell: &mut SourceCell) -> Result<(), BodyErr> {
+    /// Читает `tcPr`; результат — ячейка вставлена (при отклонении) или удалена (при принятии)
+    /// и должна быть исключена.
+    fn cell_props(
+        &mut self,
+        r: &mut XmlReader<'_>,
+        cell: &mut SourceCell,
+    ) -> Result<bool, BodyErr> {
         let mut rep = PropsReport::default();
+        let (mut ins, mut del) = (false, false);
+        // Прежние свойства (`tcPrChange/tcPr`) и состояние объединения (`cellMerge`).
+        let mut old: Option<(u16, Option<VMerge>)> = None;
+        let mut merge: Option<(Option<VMerge>, Option<VMerge>)> = None;
         loop {
             match r.next_event()? {
                 None => return Err(XmlError::Malformed.into()),
                 Some(XmlEvent::End) => break,
                 Some(XmlEvent::Text(_)) => {}
                 Some(XmlEvent::Start(e)) => {
-                    if e.is(W_NS, "gridSpan") {
-                        if let Some(v) = int(e.attr(W_NS, "val"), &mut rep) {
-                            let c = v.clamp(1, i64::try_from(MAX_GRID).unwrap_or(64));
-                            if c != v {
-                                rep.clamped += 1;
-                            }
-                            cell.grid_span = u16::try_from(c).unwrap_or(1);
-                        }
-                    } else if ["cellIns", "cellDel", "cellMerge", "tcPrChange"]
-                        .iter()
-                        .any(|n| e.is(W_NS, n))
-                    {
+                    if cell_prop(&e, &mut cell.grid_span, &mut cell.v_merge, &mut rep) {
+                        skip_subtree(r)?;
+                    } else if e.is(W_NS, "cellIns") {
+                        ins = true;
                         self.tracked += 1;
-                    } else if e.is(W_NS, "vMerge") {
-                        cell.v_merge = Some(match e.attr(W_NS, "val").map(str::trim) {
-                            Some("restart") => VMerge::Restart,
-                            _ => VMerge::Continue,
-                        });
+                        skip_subtree(r)?;
+                    } else if e.is(W_NS, "cellDel") {
+                        del = true;
+                        self.tracked += 1;
+                        skip_subtree(r)?;
+                    } else if e.is(W_NS, "cellMerge") {
+                        self.tracked += 1;
+                        let v = |n| match e.attr(W_NS, n).map(str::trim) {
+                            Some("rest") => Some(VMerge::Restart),
+                            Some("cont") => Some(VMerge::Continue),
+                            _ => None,
+                        };
+                        merge = Some((v("vMerge"), v("vMergeOrig")));
+                        skip_subtree(r)?;
+                    } else if e.is(W_NS, "tcPrChange") {
+                        self.tracked += 1;
+                        let (mut span, mut vm) = (1u16, None);
+                        loop {
+                            match r.next_event()? {
+                                None => return Err(XmlError::Malformed.into()),
+                                Some(XmlEvent::End) => break,
+                                Some(XmlEvent::Text(_)) => {}
+                                Some(XmlEvent::Start(t)) => {
+                                    if t.is(W_NS, "tcPr") {
+                                        loop {
+                                            match r.next_event()? {
+                                                None => return Err(XmlError::Malformed.into()),
+                                                Some(XmlEvent::End) => break,
+                                                Some(XmlEvent::Text(_)) => {}
+                                                Some(XmlEvent::Start(c)) => {
+                                                    cell_prop(&c, &mut span, &mut vm, &mut rep);
+                                                    skip_subtree(r)?;
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        skip_subtree(r)?;
+                                    }
+                                }
+                            }
+                        }
+                        old = Some((span, vm));
+                    } else {
+                        skip_subtree(r)?;
                     }
-                    skip_subtree(r)?;
                 }
             }
         }
         self.warn.props(&rep);
-        Ok(())
+        let reject = self.env.mode == TrackedChanges::RejectAll;
+        if reject && let Some((span, vm)) = old {
+            cell.grid_span = span;
+            cell.v_merge = vm;
+        }
+        if let Some((cur, orig)) = merge {
+            cell.v_merge = if reject { orig } else { cur };
+        }
+        Ok(if reject { ins } else { del })
     }
 
     // ---------- абзацы ----------
 
-    fn paragraph(
-        &mut self,
-        r: &mut XmlReader<'_>,
-    ) -> Result<(SourceParagraph, Option<ParsedSect>), BodyErr> {
+    fn paragraph_raw(&mut self, r: &mut XmlReader<'_>) -> Result<RawPara, BodyErr> {
         self.paragraphs += 1;
         if self.paragraphs > MAX_PARAGRAPHS {
             return Err(BodyErr::Limit(ContentLimit::Paragraphs));
         }
-        let index = self.next_index();
         let mut acc = Acc {
             bookmarks: std::mem::take(&mut self.pending),
             ..Acc::default()
@@ -716,25 +1247,47 @@ impl<'a, 'w> Importer<'a, 'w> {
                 }
             }
         }
-        // Поле не закрыто в абзаце (составное поле на несколько абзацев): закрывается здесь.
+        // Поле не закрыто в абзаце (составное поле на несколько абзацев): закрывается здесь,
+        // предупреждение — одно на абзац.
         if !acc.frames.is_empty() || acc.overflow > 0 {
             self.warn.one(W::FieldResultOnly);
         }
         while !acc.frames.is_empty() {
-            self.finish_field(&mut acc);
+            self.finish_field(&mut acc, false);
         }
         self.atoms += acc.count;
-        let mut content = std::mem::take(&mut acc.out);
+        Ok(RawPara {
+            content: std::mem::take(&mut acc.out),
+            bookmarks: acc.bookmarks,
+            ppr: ppr.unwrap_or_default(),
+        })
+    }
+
+    /// Строит абзац; при отклонении исправлений свойства возвращаются к прежним (`pPrChange`,
+    /// `sectPrChange`).
+    fn build_raw(&mut self, raw: RawPara) -> (SourceParagraph, Option<ParsedSect>) {
+        let RawPara {
+            mut content,
+            bookmarks,
+            mut ppr,
+        } = raw;
         canonicalize(&mut content);
-        let ppr = ppr.unwrap_or_default();
-        let sect = ppr.section.clone();
-        let p = self.build_paragraph(index, content, acc.bookmarks, ppr);
-        Ok((p, sect))
+        let reject = self.env.mode == TrackedChanges::RejectAll;
+        if reject && let Some(old) = ppr.old.take() {
+            ppr.props = old.props;
+            ppr.style = old.style;
+            ppr.num = old.num;
+        }
+        let sect = ppr
+            .section
+            .clone()
+            .map(|s| if reject { s.reverted() } else { s });
+        let p = self.build_paragraph(content, bookmarks, ppr);
+        (p, sect)
     }
 
     fn build_paragraph(
         &mut self,
-        index: u32,
         content: Vec<Inline>,
         bookmarks: Vec<RdkBookmark>,
         ppr: ParsedPPr,
@@ -780,7 +1333,7 @@ impl<'a, 'w> Importer<'a, 'w> {
         let style_kind = style.as_ref().and_then(|s| kind_of_style(s.as_str()));
         let last = bookmarks.iter().rev().find(|b| !b.duplicate).copied();
         SourceParagraph {
-            index,
+            index: 0,
             content,
             style,
             props,
@@ -862,7 +1415,7 @@ impl<'a, 'w> Importer<'a, 'w> {
             if acc.overflow > 0 {
                 acc.overflow -= 1;
             } else {
-                self.finish_field(acc);
+                self.finish_field(acc, true);
             }
         } else if e.is(W_NS, "smartTag")
             || e.is(W_NS, "customXml")
@@ -920,8 +1473,8 @@ impl<'a, 'w> Importer<'a, 'w> {
     /// Адрес ссылки `w:hyperlink`: внешний допустимый — `Some`; внутренний (`w:anchor`) — текст.
     fn hyperlink_target(&mut self, e: &Element) -> Option<String> {
         let id = e.attr(R_NS, "id")?;
-        let url = self.env.links.get(id)?;
-        self.check_link(url)
+        let url = self.links.get(id)?.clone();
+        self.check_link(&url)
     }
 
     /// Допустимая схема (`http`, `https`, `mailto`), без пробелов и управляющих символов;
@@ -1022,9 +1575,16 @@ impl<'a, 'w> Importer<'a, 'w> {
         }
         match e.name.local.as_str() {
             "rPr" => {
-                let p = read_rpr(r, self.env.theme)?;
+                let mut p = read_rpr(r, self.env.theme)?;
                 self.warn.props(&p.report);
                 self.tracked += p.tracked;
+                // Отклонение `rPrChange`: прежнее форматирование.
+                if self.env.mode == TrackedChanges::RejectAll
+                    && let Some(old) = p.old.take()
+                {
+                    p.props = old.props;
+                    p.style = old.style;
+                }
                 st.marks = p.props;
                 st.style = p
                     .style
@@ -1112,20 +1672,22 @@ impl<'a, 'w> Importer<'a, 'w> {
                         if acc.overflow > 0 {
                             acc.overflow -= 1;
                         } else {
-                            self.finish_field(acc);
+                            self.finish_field(acc, true);
                         }
                     }
                     _ => {}
                 }
                 skip_subtree(r)?;
             }
-            "drawing" | "pict" | "object" => {
+            "drawing" => self.picture(r, false, st, acc, link)?,
+            "pict" => self.picture(r, true, st, acc, link)?,
+            "object" => {
                 self.warn.one(W::ObjectDropped);
                 skip_subtree(r)?;
             }
             "footnoteReference" | "endnoteReference" => {
-                // Сноски — S1-14: пока ссылка отбрасывается с предупреждением.
-                self.warn.one(W::UnknownContentDropped);
+                flush(st, acc, link);
+                self.note_ref(e, e.name.local == "endnoteReference", acc);
                 skip_subtree(r)?;
             }
             "commentReference" => {
@@ -1140,6 +1702,167 @@ impl<'a, 'w> Importer<'a, 'w> {
             }
         }
         Ok(())
+    }
+
+    // ---------- изображения и сноски ----------
+
+    /// Читает `w:drawing` (`vml == false`) или `w:pict` (`vml == true`) до конца и собирает данные
+    /// об изображении.
+    fn pic_walk(&mut self, r: &mut XmlReader<'_>, vml: bool) -> Result<PicInfo, BodyErr> {
+        let mut d = PicInfo::default();
+        let mut depth = 0usize;
+        loop {
+            match r.next_event()? {
+                None => return Err(XmlError::Malformed.into()),
+                Some(XmlEvent::End) => {
+                    if depth == 0 {
+                        return Ok(d);
+                    }
+                    depth -= 1;
+                }
+                Some(XmlEvent::Text(_)) => {}
+                Some(XmlEvent::Start(e)) => {
+                    depth += 1;
+                    if vml {
+                        vml_el(&e, &mut d);
+                    } else {
+                        dml_el(&e, &mut d);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Изображение в тексте: одна картинка — `Inline::Image`, иное (фигуры, текстовые рамки,
+    /// диаграммы, группы, несколько картинок) — `objectDropped`.
+    fn picture(
+        &mut self,
+        r: &mut XmlReader<'_>,
+        vml: bool,
+        st: &mut RunState,
+        acc: &mut Acc,
+        link: Option<&str>,
+    ) -> Result<(), BodyErr> {
+        let d = self.pic_walk(r, vml)?;
+        if d.other || d.pics != 1 || d.linked {
+            self.warn.one(W::ObjectDropped);
+            return Ok(());
+        }
+        flush(st, acc, link);
+        if let Some(i) = self.make_image(&d)? {
+            acc.push(i);
+        }
+        Ok(())
+    }
+
+    fn make_image(&mut self, d: &PicInfo) -> Result<Option<Inline>, BodyErr> {
+        let Some(rel) = d.embed.as_ref().and_then(|id| self.rels.get(id)).cloned() else {
+            self.warn.one(W::ObjectDropped);
+            return Ok(None);
+        };
+        let Target::Internal(name) = rel.target else {
+            self.warn.one(W::ObjectDropped);
+            return Ok(None);
+        };
+        if rel.rel_type != format!("{REL_BASE}image") {
+            self.warn.one(W::ObjectDropped);
+            return Ok(None);
+        }
+        let Some((asset, pixels)) = self.load_image(&name)? else {
+            return Ok(None);
+        };
+        if d.floating {
+            self.warn.one(W::FloatingObjectInlined);
+        }
+        if d.cropped {
+            self.warn.one(W::FormatDropped);
+        }
+        let px = |v: u32| i64::from(v).saturating_mul(EMU_PER_PX);
+        let side = |given: Option<i64>, px: Option<i64>, warn: &mut Warnings| -> i32 {
+            let v = given.filter(|v| *v > 0).or(px).unwrap_or(914_400);
+            let c = v.clamp(1, i64::from(MAX_IMAGE_SIDE));
+            if c != v {
+                warn.one(W::PropsClamped);
+            }
+            i32::try_from(c).unwrap_or(1)
+        };
+        let width = side(d.cx, pixels.map(|(w, _)| px(w)), self.warn);
+        let height = side(d.cy, pixels.map(|(_, h)| px(h)), self.warn);
+        let alt = [&d.descr, &d.title]
+            .into_iter()
+            .flatten()
+            .map(|a| clean_text(a))
+            .find(|a| !a.is_empty())
+            .map(|a| a.chars().take(MAX_ALT).collect::<String>());
+        Ok(Some(Inline::Image {
+            asset,
+            width,
+            height,
+            alt,
+        }))
+    }
+
+    /// Читает часть-изображение (один раз), проверяет формат и пределы, кладёт в `assets`.
+    /// `None` — изображение отброшено (`objectDropped`); ошибка контейнера (бомба сжатия)
+    /// прерывает импорт.
+    fn load_image(&mut self, name: &str) -> Result<Option<LoadedImage>, BodyErr> {
+        if let Some(c) = self.img_cache.get(name) {
+            if c.is_none() {
+                self.warn.one(W::ObjectDropped);
+            }
+            return Ok(c.clone());
+        }
+        let res = if self.pkg.has_part(name) {
+            let bytes = self.pkg.read_binary_part(name)?;
+            match sniff(&bytes) {
+                Ok(info) => asset_id_for(&bytes, info.ext).map(|id| {
+                    self.assets
+                        .entry(id.clone())
+                        .or_insert_with(|| Asset::new(bytes));
+                    (id, info.pixels)
+                }),
+                Err(ImageError::Unknown | ImageError::TooLarge | ImageError::TooManyPixels) => None,
+            }
+        } else {
+            None
+        };
+        if res.is_none() {
+            self.warn.one(W::ObjectDropped);
+        }
+        self.img_cache.insert(name.to_owned(), res.clone());
+        Ok(res)
+    }
+
+    /// Ссылка на сноску или концевую сноску: определение переходит в `footnotes` (порядок —
+    /// по первой ссылке); повторная или висячая ссылка — `unknownContentDropped`.
+    fn note_ref(&mut self, e: &Element, endnote: bool, acc: &mut Acc) {
+        if self.in_part {
+            self.warn.one(W::UnknownContentDropped);
+            return;
+        }
+        let id = int(e.attr(W_NS, "id"), &mut PropsReport::default());
+        let Some(blocks) = id.and_then(|i| self.note_defs.remove(&(endnote, i))) else {
+            self.warn.one(W::UnknownContentDropped);
+            return;
+        };
+        // Закладка `_rdkf_…` на первом абзаце сноски — её UUID; иначе временный.
+        let hint = blocks.iter().find_map(|b| match b {
+            SourceBlock::Paragraph(p) => p
+                .bookmarks
+                .iter()
+                .find(|b| !b.duplicate && b.kind == Some(CeKind::Footnote))
+                .map(|b| b.id),
+            SourceBlock::Table(_) => None,
+        });
+        let Some(id) = hint.or_else(|| self.synth_id()) else {
+            self.warn.one(W::UnknownContentDropped);
+            return;
+        };
+        if endnote {
+            self.warn.one(W::EndnotesAsFootnotes);
+        }
+        self.footnotes.push(SourceFootnote { id, blocks });
+        acc.push(Inline::FootnoteRef { id });
     }
 
     /// Текст `w:t`: переводы строк и табуляции — пробелом, управляющие символы удаляются.
@@ -1171,7 +1894,9 @@ impl<'a, 'w> Importer<'a, 'w> {
         });
     }
 
-    fn finish_field(&mut self, acc: &mut Acc) {
+    /// Закрывает кадр поля; `count` — учитывать ли `fieldResultOnly` (у незакрытых полей
+    /// абзаца предупреждение одно на абзац).
+    fn finish_field(&mut self, acc: &mut Acc, count: bool) {
         let Some(f) = acc.frames.pop() else { return };
         let instr = f.instr.trim().to_owned();
         let word = instr
@@ -1204,7 +1929,9 @@ impl<'a, 'w> Importer<'a, 'w> {
                 }
             }
             _ => {
-                self.warn.one(W::FieldResultOnly);
+                if count {
+                    self.warn.one(W::FieldResultOnly);
+                }
                 for i in f.result {
                     acc.push(i);
                 }
@@ -1437,4 +2164,169 @@ fn bullet_marker(label: &str) -> String {
         })
         .collect();
     clean_text(&s)
+}
+
+/// Сквозная нумерация блоков (абзацы и таблицы; содержимое ячеек — после самой таблицы).
+fn renumber(blocks: &mut [SourceBlock], n: &mut u32) {
+    for b in blocks {
+        match b {
+            SourceBlock::Paragraph(p) => {
+                p.index = *n;
+                *n = n.saturating_add(1);
+            }
+            SourceBlock::Table(t) => {
+                t.index = *n;
+                *n = n.saturating_add(1);
+                for row in &mut t.rows {
+                    for c in &mut row.cells {
+                        renumber(&mut c.content, n);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Свойство ячейки `gridSpan`/`vMerge`; `true`, если элемент распознан.
+fn cell_prop(e: &Element, span: &mut u16, vm: &mut Option<VMerge>, rep: &mut PropsReport) -> bool {
+    if e.is(W_NS, "gridSpan") {
+        if let Some(v) = int(e.attr(W_NS, "val"), rep) {
+            let c = v.clamp(1, i64::try_from(MAX_GRID).unwrap_or(64));
+            if c != v {
+                rep.clamped += 1;
+            }
+            *span = u16::try_from(c).unwrap_or(1);
+        }
+        true
+    } else if e.is(W_NS, "vMerge") {
+        *vm = Some(match e.attr(W_NS, "val").map(str::trim) {
+            Some("restart") => VMerge::Restart,
+            _ => VMerge::Continue,
+        });
+        true
+    } else {
+        false
+    }
+}
+
+/// После удаления строк и ячеек: продолжение объединения без начала становится началом.
+fn fix_vmerge(t: &mut SourceTable) {
+    let mut above: Vec<bool> = Vec::new();
+    for row in &mut t.rows {
+        let mut next: Vec<bool> = Vec::new();
+        let mut col = 0usize;
+        for c in &mut row.cells {
+            let span = usize::from(c.grid_span).max(1);
+            if c.v_merge == Some(VMerge::Continue) && !above.get(col).copied().unwrap_or(false) {
+                c.v_merge = Some(VMerge::Restart);
+            }
+            if next.len() < col + span {
+                next.resize(col + span, false);
+            }
+            for slot in next.iter_mut().skip(col).take(span) {
+                *slot = c.v_merge.is_some();
+            }
+            col += span;
+        }
+        above = next;
+    }
+}
+
+/// Пространство имён Office (`o:`), атрибуты VML.
+const O_NS: &str = "urn:schemas-microsoft-com:office:office";
+
+/// Длина VML (`12pt`, `1in`, `3cm`, `20mm`, `40px`) в EMU.
+fn vml_len(v: &str) -> Option<i64> {
+    let v = v.trim();
+    let split = v.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))?;
+    let (num, unit) = v.split_at(split);
+    let n: f64 = num.parse().ok()?;
+    let k = match unit.trim() {
+        "pt" => 12_700.0,
+        "in" => 914_400.0,
+        "cm" => 360_000.0,
+        "mm" => 36_000.0,
+        "px" => 9_525.0,
+        _ => return None,
+    };
+    let emu = n * k;
+    (emu.is_finite() && emu.abs() < 1e12).then_some(emu.round() as i64)
+}
+
+/// Значение свойства CSS-подобной строки `style` VML.
+fn style_prop<'s>(style: &'s str, name: &str) -> Option<&'s str> {
+    style.split(';').find_map(|kv| {
+        let (k, v) = kv.split_once(':')?;
+        (k.trim() == name).then_some(v.trim())
+    })
+}
+
+fn vml_el(e: &Element, d: &mut PicInfo) {
+    if e.name.ns.as_ref() != VML_NS {
+        return;
+    }
+    match e.name.local.as_str() {
+        "shape" => {
+            if let Some(style) = e.attr("", "style") {
+                if d.cx.is_none() {
+                    d.cx = style_prop(style, "width").and_then(vml_len);
+                }
+                if d.cy.is_none() {
+                    d.cy = style_prop(style, "height").and_then(vml_len);
+                }
+                d.floating |= style_prop(style, "position") == Some("absolute");
+            }
+            if d.descr.is_none() {
+                d.descr = e.attr("", "alt").map(str::to_owned);
+            }
+        }
+        "imagedata" => {
+            d.pics += 1;
+            d.embed = e.attr(R_NS, "id").map(str::to_owned);
+            d.linked |= e.attr(R_NS, "pict").is_some() && d.embed.is_none();
+            if d.title.is_none() {
+                d.title = e.attr(O_NS, "title").map(str::to_owned);
+            }
+        }
+        "textbox" | "rect" | "oval" | "line" | "group" | "roundrect" | "polyline" | "curve"
+        | "arc" => d.other = true,
+        _ => {}
+    }
+}
+
+fn dml_el(e: &Element, d: &mut PicInfo) {
+    let ns = e.name.ns.as_ref();
+    let name = e.name.local.as_str();
+    if ns == WP_NS {
+        match name {
+            "inline" => d.floating = false,
+            "anchor" => d.floating = true,
+            "extent" if d.cx.is_none() && d.cy.is_none() => {
+                d.cx = e.attr("", "cx").and_then(|v| v.trim().parse().ok());
+                d.cy = e.attr("", "cy").and_then(|v| v.trim().parse().ok());
+            }
+            "docPr" if d.descr.is_none() && d.title.is_none() => {
+                d.descr = e.attr("", "descr").map(str::to_owned);
+                d.title = e.attr("", "title").map(str::to_owned);
+            }
+            _ => {}
+        }
+    } else if ns == A_NS {
+        match name {
+            // Фигуры, диаграммы, группы: не картинка.
+            "graphicData" => d.other |= e.attr("", "uri") != Some(PIC_URI),
+            "blip" => {
+                d.pics += 1;
+                d.embed = e.attr(R_NS, "embed").map(str::to_owned);
+                d.linked |= e.attr(R_NS, "link").is_some();
+            }
+            "srcRect" => {
+                d.cropped |= e
+                    .attrs
+                    .iter()
+                    .any(|a| a.value.trim().parse::<i64>().is_ok_and(|v| v != 0));
+            }
+            _ => {}
+        }
+    }
 }

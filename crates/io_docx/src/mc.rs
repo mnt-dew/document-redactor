@@ -11,7 +11,8 @@ pub const MC_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/
 
 /// Расширения, которые мы понимаем в `mc:Choice/@Requires`: основное пространство `w` и `w14`
 /// (Word 2010). Фигуры и графика (`wps`, `wp14`, `a14`…) не понимаются: берётся `Fallback`.
-const UNDERSTOOD_NS: [&str; 2] = [W_NS, "http://schemas.microsoft.com/office/word/2010/wordml"];
+pub(crate) const UNDERSTOOD_NS: [&str; 2] =
+    [W_NS, "http://schemas.microsoft.com/office/word/2010/wordml"];
 
 /// Читает `mc:AlternateContent` (после `Start`) до его конца. Для каждого потомка выбранной
 /// ветки вызывает `child(reader, element)` — он обязан прочитать элемент до конца; остальные

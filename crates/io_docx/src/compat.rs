@@ -54,3 +54,29 @@ fn read_compat_body(r: &mut XmlReader<'_>, out: &mut LayoutCompat) -> Result<(),
         }
     }
 }
+
+/// `w:evenAndOddHeaders` в `word/settings.xml`: разные колонтитулы чётных и нечётных страниц
+/// (S1-14).
+///
+/// # Errors
+/// [`XmlError`] чтения; корень не `w:settings` — `Malformed`.
+pub fn read_even_and_odd_headers(xml: &str) -> Result<bool, XmlError> {
+    let mut r = XmlReader::new(xml);
+    let mut out = false;
+    match r.next_event()? {
+        Some(XmlEvent::Start(e)) if e.is(W_NS, "settings") => {}
+        _ => return Err(XmlError::Malformed),
+    }
+    while let Some(ev) = r.next_event()? {
+        if let XmlEvent::Start(e) = ev {
+            if e.is(W_NS, "evenAndOddHeaders") {
+                out = !matches!(
+                    e.attr(W_NS, "val").map(str::trim),
+                    Some("0" | "false" | "off")
+                );
+            }
+            skip_subtree(&mut r)?;
+        }
+    }
+    Ok(out)
+}

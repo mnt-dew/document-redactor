@@ -474,6 +474,19 @@ impl<'a> XmlReader<'a> {
             }
             attrs.push(Attr { name, value: v });
         }
+        // `mc:MustUnderstand` (ECMA-376 ч. 3, 10.1.4): непонятное пространство имён — отказ.
+        if let Some(list) = attrs
+            .iter()
+            .find(|a| &*a.name.ns == crate::mc::MC_NS && a.name.local == "MustUnderstand")
+        {
+            let ok = list.value.split_whitespace().all(|p| {
+                self.lookup_prefix(p)
+                    .is_some_and(|u| u == crate::mc::MC_NS || crate::mc::UNDERSTOOD_NS.contains(&u))
+            });
+            if !ok {
+                return Err(XmlError::MustUnderstand);
+            }
+        }
         self.scopes.push(declared);
         self.pending_end = empty;
         Ok(XmlEvent::Start(Element { name, attrs }))

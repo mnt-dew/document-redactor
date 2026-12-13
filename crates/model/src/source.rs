@@ -128,6 +128,40 @@ pub struct SourceSection {
     pub title_page: bool,
     /// Как раздел начинается.
     pub break_kind: SectionBreak,
+    /// Верхние колонтитулы раздела (S1-14); не заданные в разделе наследуются от предыдущего.
+    pub headers: SourceHfRefs,
+    /// Нижние колонтитулы раздела (S1-14).
+    pub footers: SourceHfRefs,
+}
+
+/// Ссылки раздела на колонтитулы по видам страниц: индексы в
+/// [`SourceDocument::headers_footers`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SourceHfRefs {
+    /// Обычные страницы (`w:type="default"`).
+    pub default: Option<u32>,
+    /// Первая страница (`first`; действует при `title_page`).
+    pub first: Option<u32>,
+    /// Чётные страницы (`even`; действует при `even_and_odd_headers`).
+    pub even: Option<u32>,
+}
+
+/// Колонтитул: блоки верхнего уровня (абзацы и таблицы), поля `PAGE`/`NUMPAGES` — `Inline::Field`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SourceHeaderFooter {
+    /// Блоки в порядке документа.
+    pub blocks: Vec<SourceBlock>,
+}
+
+/// Сноска (S1-14). Обычные и концевые сноски — в одном списке (концевые стали обычными,
+/// `endnotesAsFootnotes`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceFootnote {
+    /// Идентификатор сноски; на неё указывает `Inline::FootnoteRef` в абзацах тела. Если у первого
+    /// абзаца сноски есть закладка `_rdkf_…` — её UUID, иначе временный (`parser` назначит свой).
+    pub id: CeId,
+    /// Абзацы и таблицы сноски.
+    pub blocks: Vec<SourceBlock>,
 }
 
 /// Исходный документ.
@@ -140,6 +174,12 @@ pub struct SourceDocument {
     pub sections: Vec<SourceSection>,
     /// Параметры совместимости с Word (`settings.xml`).
     pub compat: LayoutCompat,
+    /// Сноски в порядке первой ссылки на них из тела (S1-14).
+    pub footnotes: Vec<SourceFootnote>,
+    /// Колонтитулы (S1-14); разделы ссылаются на них по индексу.
+    pub headers_footers: Vec<SourceHeaderFooter>,
+    /// Разные колонтитулы чётных и нечётных страниц (`w:evenAndOddHeaders`).
+    pub even_and_odd_headers: bool,
 }
 
 /// Код предупреждения импорта (план этапа 1, 3.3 и ADR-0008). Предупреждение — потеря или
@@ -220,6 +260,8 @@ pub enum ImportWarningCode {
     EmptyTableDropped,
     /// Строка таблицы шире сетки или граф больше предела: подрезано (ADR-0005).
     TableGridTrimmed,
+    /// Закладка `_rdk…` без абзаца (в конце тела, ячейки, сноски, колонтитула) отброшена (S1-14).
+    BookmarkOrphaned,
 }
 
 /// Предупреждение импорта: код, сколько случаев и (если есть) СЕ.
