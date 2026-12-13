@@ -273,8 +273,8 @@ impl<'a> Package<'a> {
                 XmlEvent::Start(el) => {
                     depth += 1;
                     match (depth, el.name.local.as_str()) {
-                        (1, "Types") if el.name.ns == CT_NS => {}
-                        (2, "Default") if el.name.ns == CT_NS => {
+                        (1, "Types") if &*el.name.ns == CT_NS => {}
+                        (2, "Default") if &*el.name.ns == CT_NS => {
                             let ext = el.attr("", "Extension").ok_or_else(bad)?;
                             let t = el.attr("", "ContentType").ok_or_else(bad)?;
                             if ct
@@ -285,7 +285,7 @@ impl<'a> Package<'a> {
                                 return Err(bad());
                             }
                         }
-                        (2, "Override") if el.name.ns == CT_NS => {
+                        (2, "Override") if &*el.name.ns == CT_NS => {
                             let p = el.attr("", "PartName").ok_or_else(bad)?;
                             let t = el.attr("", "ContentType").ok_or_else(bad)?;
                             if !p.starts_with('/') {
@@ -327,8 +327,8 @@ impl<'a> Package<'a> {
                 XmlEvent::Start(el) => {
                     depth += 1;
                     match (depth, el.name.local.as_str()) {
-                        (1, "Relationships") if el.name.ns == RELS_NS => {}
-                        (2, "Relationship") if el.name.ns == RELS_NS => {
+                        (1, "Relationships") if &*el.name.ns == RELS_NS => {}
+                        (2, "Relationship") if &*el.name.ns == RELS_NS => {
                             let Some(rel) = self.relationship(&el, base_dir, &actual)? else {
                                 continue;
                             };
@@ -400,12 +400,12 @@ impl<'a> Package<'a> {
         } else {
             let resolved = resolve_target(base_dir, target)
                 .ok_or_else(|| DocxError::opc(OpcProblem::BadPartName, part))?;
-            // Если часть есть — имя как в архиве, иначе нормализованный путь.
+            // Цель — имя как в архиве; нет такой части — связь пропускается (для officeDocument — отказ).
             let name = self
                 .index
                 .get(&key_decoded(&resolved))
                 .cloned()
-                .unwrap_or(resolved);
+                .ok_or_else(|| DocxError::opc(OpcProblem::MissingPart, part))?;
             Target::Internal(name)
         };
         self.strict |= strict;
@@ -459,8 +459,11 @@ fn percent_decode(s: &str) -> Option<String> {
     while i < b.len() {
         let c = *b.get(i)?;
         if c == b'%' {
-            let h = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(h, 16).ok()?);
+            let h = b.get(i + 1..i + 3)?;
+            if !h.iter().all(u8::is_ascii_hexdigit) {
+                return None;
+            }
+            out.push(u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()?);
             i += 3;
         } else {
             out.push(c);

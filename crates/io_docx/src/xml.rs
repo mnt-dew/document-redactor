@@ -15,6 +15,7 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// Наибольшая глубина вложенности элементов (ADR-0005 п. 4).
 pub const MAX_DEPTH: usize = 256;
@@ -25,7 +26,7 @@ pub const MAX_ATTR_LEN: usize = 64 * 1024;
 /// Наибольшая длина текстового узла, байт.
 pub const MAX_TEXT_LEN: usize = 4 * 1024 * 1024;
 /// Наибольшая длина URI пространства имён, байт.
-pub const MAX_NS_URI_LEN: usize = 1024;
+pub const MAX_NS_URI_LEN: usize = 256;
 /// Наибольшее число одновременно действующих объявлений `xmlns` (по всей глубине).
 pub const MAX_LIVE_BINDINGS: usize = 4096;
 
@@ -138,7 +139,7 @@ fn is_xml_char(c: char) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct QName {
     /// URI пространства имён; пустая строка — без пространства.
-    pub ns: String,
+    pub ns: Rc<str>,
     /// Локальное имя.
     pub local: String,
 }
@@ -167,14 +168,14 @@ impl Element {
     pub fn attr(&self, ns: &str, local: &str) -> Option<&str> {
         self.attrs
             .iter()
-            .find(|a| a.name.ns == ns && a.name.local == local)
+            .find(|a| &*a.name.ns == ns && a.name.local == local)
             .map(|a| a.value.as_str())
     }
 
     /// Имя совпадает с `ns`/`local`.
     #[must_use]
     pub fn is(&self, ns: &str, local: &str) -> bool {
-        self.name.ns == ns && self.name.local == local
+        &*self.name.ns == ns && self.name.local == local
     }
 }
 
@@ -195,7 +196,10 @@ pub struct XmlReader<'a> {
     /// Для каждого открытого элемента: префиксы, объявленные им (снимаются при закрытии).
     scopes: Vec<Vec<String>>,
     /// Действующие объявления: префикс → стек URI (после перевода Strict). Поиск O(1).
-    bindings: HashMap<String, Vec<String>>,
+    bindings: HashMap<String, Vec<Rc<str>>>,
+    /// Общие `Rc` для пустого URI и пространства `xml`.
+    empty_ns: Rc<str>,
+    xml_ns: Rc<str>,
     /// Всего действующих объявлений (ограничено `MAX_LIVE_BINDINGS`).
     live_bindings: usize,
     pending_end: bool,
@@ -222,6 +226,8 @@ impl<'a> XmlReader<'a> {
             scopes: Vec::new(),
             bindings: HashMap::new(),
             live_bindings: 0,
+            empty_ns: Rc::from(""),
+            xml_ns: Rc::from(XML_NS),
             pending_end: false,
             held: None,
             text_buf: String::new(),
@@ -245,6 +251,11 @@ impl<'a> XmlReader<'a> {
     }
 
     /// Текущая глубина вложенности.
+    ///
+    /// Состояние (`depth`, `lookup_prefix`) соответствует *последнему прочитанному из потока
+    /// событию*, а не последнему выданному: после `Text` читатель мог уже прочитать и придержать
+    /// следующий `Start`/`End`, поэтому до выдачи этого события глубина и привязки префиксов уже
+    /// сдвинуты. Для `lookup_prefix` вызывайте сразу после получения `Start`.
     #[must_use]
     pub fn depth(&self) -> usize {
         self.scopes.len()
@@ -260,7 +271,7 @@ impl<'a> XmlReader<'a> {
         self.bindings
             .get(prefix)
             .and_then(|v| v.last())
-            .map(String::as_str)
+            .map(|u| &**u)
     }
 
     /// Следующее событие; `Ok(None)` — конец документа (корневой элемент закрыт). Текст между
@@ -381,16 +392,16 @@ impl<'a> XmlReader<'a> {
         XmlEvent::End
     }
 
-    fn resolve(&self, prefix: &str, is_attr: bool) -> Result<String, XmlError> {
+    fn resolve(&self, prefix: &str, is_attr: bool) -> Result<Rc<str>, XmlError> {
         if prefix == "xml" {
-            return Ok(XML_NS.to_string());
+            return Ok(Rc::clone(&self.xml_ns));
         }
         if prefix.is_empty() && is_attr {
-            return Ok(String::new());
+            return Ok(Rc::clone(&self.empty_ns));
         }
         match self.bindings.get(prefix).and_then(|v| v.last()) {
-            Some(uri) => Ok(uri.clone()),
-            None if prefix.is_empty() => Ok(String::new()),
+            Some(uri) => Ok(Rc::clone(uri)),
+            None if prefix.is_empty() => Ok(Rc::clone(&self.empty_ns)),
             None => Err(XmlError::UnboundPrefix),
         }
     }
@@ -444,7 +455,7 @@ impl<'a> XmlReader<'a> {
                 self.bindings
                     .entry(prefix.to_string())
                     .or_default()
-                    .push(uri.into_owned());
+                    .push(Rc::from(uri.as_ref()));
                 self.live_bindings += 1;
                 declared.push(prefix.to_string());
             } else {

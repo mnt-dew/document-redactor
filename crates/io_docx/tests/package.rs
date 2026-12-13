@@ -373,7 +373,7 @@ fn structure_errors() {
     // повтор Id
     let dup = rels_ok.replace(
         "</Relationships>",
-        "<Relationship Id=\"rId1\" Type=\"urn:x\" Target=\"a.xml\"/></Relationships>",
+        "<Relationship Id=\"rId1\" Type=\"urn:x\" Target=\"word/document.xml\"/></Relationships>",
     );
     let b = zip(&[
         ("[Content_Types].xml", CT_XML.as_bytes()),
@@ -527,4 +527,17 @@ fn unsupported_encoding_is_unsupported_format() {
 fn ole_message_does_not_force_save_as() {
     let msg = UnsupportedFormat::OleContainer.message();
     assert!(msg.contains("пароль") && msg.contains(".doc"));
+}
+
+#[test]
+fn missing_target_skipped_and_no_double_decoding() {
+    let rels = root_rels(REL_OFFICE_DOCUMENT, "word/document.xml").replace(
+        "</Relationships>",
+        "<Relationship Id=\"rId2\" Type=\"urn:x\" Target=\"word/a%2541.xml\"/><Relationship Id=\"rId3\" Type=\"urn:x\" Target=\"word/%+A.xml\"/></Relationships>",
+    );
+    // Часть `word/A.xml` есть: `%2541` раскрывается один раз (`%41`), а не в `A`.
+    let b = docx_with(CT_XML, &rels, &[("word/A.xml", b"x")]);
+    let mut p = open(&b).unwrap();
+    assert_eq!(p.warnings().len(), 2);
+    assert_eq!(p.relationships("").unwrap().len(), 1);
 }
