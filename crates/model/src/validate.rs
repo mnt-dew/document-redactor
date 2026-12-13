@@ -66,8 +66,11 @@ pub enum Rule {
     InsertStyleWithoutInsert,
     /// `insert_base_format` при `format`, отличном от `insert`.
     InsertBaseWithoutInsert,
-    /// `insert_base_format` = `insert` или `other` (основе нужен ряд номера).
+    /// `insert_base_format` = `insert`, `other`, `decimal` или `decimalMulti` (десятичная
+    /// основа — каноническое отсутствие поля).
     InsertBaseInvalid,
+    /// `text` не разбирается в заданных `format` и `insert_base_format` (кроме `other`).
+    NumberTextInvalid,
     /// Наименование у вида, которому оно не положено.
     HeadingNotAllowed,
     /// `content` есть не у абзаца или нет у абзаца.
@@ -386,12 +389,29 @@ impl Validator {
         if n.insert_style.is_some() && n.format != NumberFormat::Insert {
             self.err(Rule::InsertStyleWithoutInsert, ce);
         }
+        let mut base_ok = true;
         if let Some(b) = n.insert_base_format {
             if n.format != NumberFormat::Insert {
                 self.err(Rule::InsertBaseWithoutInsert, ce);
-            } else if matches!(b, NumberFormat::Insert | NumberFormat::Other) {
+                base_ok = false;
+            } else if matches!(
+                b,
+                NumberFormat::Insert
+                    | NumberFormat::Other
+                    | NumberFormat::Decimal
+                    | NumberFormat::DecimalMulti
+            ) {
                 self.err(Rule::InsertBaseInvalid, ce);
+                base_ok = false;
             }
+        }
+        if base_ok
+            && !n.text.is_empty()
+            && !n.text.chars().any(char::is_control)
+            && n.format != NumberFormat::Other
+            && crate::numbering::parse_number(n).is_err()
+        {
+            self.err(Rule::NumberTextInvalid, ce);
         }
         if let Some(r) = &n.run_props {
             self.run_props(ce, r);

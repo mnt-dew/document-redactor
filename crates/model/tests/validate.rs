@@ -514,13 +514,12 @@ fn number_text_and_insert_style() {
     pt.number.as_mut().unwrap().text = String::new();
     only(&doc(vec![pt]), Rule::NumberEmpty);
 
-    let mut pt = b.point("5(1)");
+    let mut pt = b.point("1");
     pt.number.as_mut().unwrap().insert_style = Some(InsertStyle::Brackets);
     only(&doc(vec![pt]), Rule::InsertStyleWithoutInsert);
 
     let mut pt = b.point("5(1)");
     let n = pt.number.as_mut().unwrap();
-    n.format = NumberFormat::Insert;
     n.insert_style = Some(InsertStyle::Superscript);
     n.run_props = Some(RunProps {
         bold: Some(true),
@@ -1006,19 +1005,56 @@ fn walk_visits_all_including_cells() {
 #[test]
 fn insert_base_format_rules() {
     let mut b = B::new();
-    let mut pt = b.point("в(1)");
+    let mut pt = b.point("а");
     pt.number.as_mut().unwrap().insert_base_format = Some(NumberFormat::RussianLower);
     only(&doc(vec![pt]), Rule::InsertBaseWithoutInsert);
 
     let mut pt = b.point("в(1)");
     let n = pt.number.as_mut().unwrap();
-    n.format = NumberFormat::Insert;
     n.insert_base_format = Some(NumberFormat::Other);
     only(&doc(vec![pt]), Rule::InsertBaseInvalid);
 
     let mut pt = b.point("IV(1)");
     let n = pt.number.as_mut().unwrap();
-    n.format = NumberFormat::Insert;
     n.insert_base_format = Some(NumberFormat::RomanUpper);
     ok(&doc(vec![pt]));
+}
+
+#[test]
+fn decimal_insert_base_is_not_stored() {
+    let mut b = B::new();
+    for f in [NumberFormat::Decimal, NumberFormat::DecimalMulti] {
+        let mut pt = b.point("5(1)");
+        pt.number.as_mut().unwrap().insert_base_format = Some(f);
+        only(&doc(vec![pt]), Rule::InsertBaseInvalid);
+    }
+}
+
+#[test]
+fn number_text_must_match_format() {
+    let mut b = B::new();
+    // «а» при десятичном формате.
+    let mut pt = b.point("1");
+    pt.number.as_mut().unwrap().text = "а".to_owned();
+    only(&doc(vec![pt]), Rule::NumberTextInvalid);
+    // «IV(1)» при основе, заданной русским рядом.
+    let mut pt = b.point("IV(1)");
+    pt.number.as_mut().unwrap().insert_base_format = Some(NumberFormat::RussianLower);
+    only(&doc(vec![pt]), Rule::NumberTextInvalid);
+    // вставка без скобок.
+    let mut pt = b.point("5(1)");
+    pt.number.as_mut().unwrap().text = "5".to_owned();
+    only(&doc(vec![pt]), Rule::NumberTextInvalid);
+    // «Other» не проверяется.
+    let mut pt = b.point("1");
+    let n = pt.number.as_mut().unwrap();
+    n.format = NumberFormat::Other;
+    n.text = "§ 7".to_owned();
+    ok(&doc(vec![pt]));
+    // «C(1)» при римской и при латинской основе — оба корректны.
+    for f in [NumberFormat::RomanUpper, NumberFormat::LatinUpper] {
+        let mut pt = b.point("C(1)");
+        pt.number.as_mut().unwrap().insert_base_format = Some(f);
+        ok(&doc(vec![pt]));
+    }
 }

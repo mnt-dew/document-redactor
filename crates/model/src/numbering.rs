@@ -14,9 +14,11 @@
 //!   (`InsertStyle::Superscript`) — вид отображения. П. 53 относится к любым СЕ, поэтому основа
 //!   вставки может быть не только арабской: «в(1)», «IV(1)», «а¹» (ряд основы — в
 //!   [`Label::Insert::base_format`], в модели — `CeNumber::insert_base_format`). При разборе
-//!   без явного ряда основа определяется по знакам; неоднозначные записи («i», «v», «x» — латиница
-//!   или римские) разбираются как латинские строчные, а прописные «I», «V», «X» — как римские;
-//!   если ряд известен, используйте [`parse_insert_with`].
+//!   без явного ряда основа определяется по знакам. Общее правило для неоднозначных записей:
+//!   прописная запись, допустимая как римская (включая C, D, L, M, II…), — римская; строчная,
+//!   допустимая как латинская («i», «v», «x»), — латинская; иначе по порядку: десятичная,
+//!   русская, латинская, римская. Для номеров модели ряд известен — [`parse_number`] его не
+//!   угадывает; [`parse_insert_with`] — то же для строки.
 //! - п. 21, 37 и MODEL-6: абзацы нумеруются внутри СЕ, первым считается тот абзац, с которого
 //!   начинается СЕ (в модели это первый потомок-`paragraph`). Прочие потомки (подпункты и др.)
 //!   не считаются, но порядок абзацев не нарушают.
@@ -31,7 +33,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::{Ce, CeId, CeKind, CeStatus, Document};
+use crate::{Ce, CeId, CeKind, CeNumber, CeStatus, Document};
 pub use crate::{InsertStyle, NumberFormat};
 
 /// Ошибка форматирования или разбора номера.
@@ -67,6 +69,17 @@ pub enum Label {
         /// Порядковый номер вставки с 1.
         n: u32,
     },
+}
+
+impl Label {
+    /// Вставка; десятичная основа приводится к `DecimalMulti`, чтобы `parse(format(x)) == x`.
+    pub fn insert(base_format: NumberFormat, base: Vec<u32>, n: u32) -> Self {
+        Label::Insert {
+            base_format: canonical_base_format(base_format),
+            base,
+            n,
+        }
+    }
 }
 
 /// Составные части разобранной вставки.
@@ -270,6 +283,15 @@ pub fn parse_latin(s: &str, upper: bool) -> Result<u32, NumberError> {
 
 // ---------- вставки ----------
 
+/// Десятичная основа хранится одним рядом — `DecimalMulti` (`Decimal` приводится к нему).
+fn canonical_base_format(f: NumberFormat) -> NumberFormat {
+    if f == NumberFormat::Decimal {
+        NumberFormat::DecimalMulti
+    } else {
+        f
+    }
+}
+
 /// Ряды, допустимые для основы вставки.
 fn base_format_ok(f: NumberFormat) -> bool {
     !matches!(f, NumberFormat::Insert | NumberFormat::Other)
@@ -384,8 +406,10 @@ pub fn parse_insert(s: &str) -> Result<(Vec<u32>, u32, InsertStyle), NumberError
 }
 
 /// Разбор вставки, когда ряд основы известен.
+/// Десятичная основа всегда возвращается как `DecimalMulti` (каноническая форма).
 pub fn parse_insert_with(base_format: NumberFormat, s: &str) -> Result<InsertParts, NumberError> {
     let (base, n, style) = split_insert(s)?;
+    let base_format = canonical_base_format(base_format);
     Ok(InsertParts {
         base_format,
         base: parse_base(base_format, base)?,
@@ -395,6 +419,9 @@ pub fn parse_insert_with(base_format: NumberFormat, s: &str) -> Result<InsertPar
 }
 
 /// Разбор вставки с определением ряда основы по знакам (порядок — в doc модуля).
+///
+/// Только для распознавания при импорте; для номеров модели — [`parse_number`] (ряд основы
+/// там известен, а не угадывается).
 pub fn parse_insert_any(s: &str) -> Result<InsertParts, NumberError> {
     let (base, n, style) = split_insert(s)?;
     let (base_format, base) = parse_base_any(base)?;
@@ -450,7 +477,8 @@ pub fn format_label(format: NumberFormat, label: &Label) -> Result<String, Numbe
 }
 
 /// Разбор текста номера в заданном формате. Для `Insert` принимает обе записи, ряд основы
-/// определяется по знакам ([`parse_insert_any`]).
+/// определяется по знакам ([`parse_insert_any`]). Для `Insert` — только для распознавания
+/// при импорте; для номеров модели — [`parse_number`].
 pub fn parse_label(format: NumberFormat, s: &str) -> Result<Label, NumberError> {
     Ok(match format {
         NumberFormat::Decimal => Label::Single(parse_decimal(s)?),
@@ -471,6 +499,21 @@ pub fn parse_label(format: NumberFormat, s: &str) -> Result<Label, NumberError> 
         }
         NumberFormat::Other => return Err(NumberError::Unsupported),
     })
+}
+
+/// Разбор номера модели: для `Insert` ряд основы берётся из `insert_base_format` (нет поля —
+/// десятичная основа), иначе по `format`. В отличие от [`parse_label`] не угадывает ряд:
+/// «C(1)» при `romanUpper`-основе — римское 100, при `latinUpper` — «C».
+pub fn parse_number(n: &CeNumber) -> Result<Label, NumberError> {
+    if n.format == NumberFormat::Insert {
+        let p = parse_insert_with(
+            n.insert_base_format.unwrap_or(NumberFormat::DecimalMulti),
+            &n.text,
+        )?;
+        Ok(Label::insert(p.base_format, p.base, p.n))
+    } else {
+        parse_label(n.format, &n.text)
+    }
 }
 
 /// Следующее значение в ряду. Для букв при исчерпании ряда («я» у русского, «z» у латинского)
@@ -966,5 +1009,69 @@ mod review_tests {
                 let _ = parse_label(f, s);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod parse_number_tests {
+    use super::*;
+    use crate::{CeNumber, NumberSeparator, NumberSource, NumberSuffix};
+
+    fn num(text: &str, format: NumberFormat, base: Option<NumberFormat>) -> CeNumber {
+        CeNumber {
+            text: text.to_owned(),
+            format,
+            suffix: NumberSuffix::Dot,
+            insert_style: None,
+            insert_base_format: base,
+            separator: NumberSeparator::Tab,
+            run_props: None,
+            word: None,
+            source: NumberSource::Manual,
+        }
+    }
+
+    #[test]
+    fn base_format_decides_c_insert() {
+        let roman = num("C(1)", NumberFormat::Insert, Some(NumberFormat::RomanUpper));
+        assert_eq!(
+            parse_number(&roman).unwrap(),
+            Label::Insert {
+                base_format: NumberFormat::RomanUpper,
+                base: vec![100],
+                n: 1
+            }
+        );
+        let latin = num("C(1)", NumberFormat::Insert, Some(NumberFormat::LatinUpper));
+        assert_eq!(
+            parse_number(&latin).unwrap(),
+            Label::Insert {
+                base_format: NumberFormat::LatinUpper,
+                base: vec![3],
+                n: 1
+            }
+        );
+        assert_eq!(
+            parse_insert_any("C(1)").unwrap().base_format,
+            NumberFormat::RomanUpper
+        );
+        assert_eq!(
+            parse_insert_any("i(1)").unwrap().base_format,
+            NumberFormat::LatinLower
+        );
+    }
+
+    #[test]
+    fn decimal_base_is_canonical() {
+        let n = num("5(2)", NumberFormat::Insert, None);
+        let l = parse_number(&n).unwrap();
+        assert_eq!(l, Label::insert(NumberFormat::Decimal, vec![5], 2));
+        assert_eq!(l, parse_label(NumberFormat::Insert, "5(2)").unwrap());
+        let p = parse_insert_with(NumberFormat::Decimal, "5(2)").unwrap();
+        assert_eq!(p.base_format, NumberFormat::DecimalMulti);
+        assert_eq!(format_label(NumberFormat::Insert, &l).unwrap(), "5(2)");
+        let plain = num("2.3", NumberFormat::DecimalMulti, None);
+        assert_eq!(parse_number(&plain).unwrap(), Label::Multi(vec![2, 3]));
+        assert!(parse_number(&num("x", NumberFormat::Decimal, None)).is_err());
     }
 }

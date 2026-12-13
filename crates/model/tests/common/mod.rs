@@ -90,13 +90,31 @@ impl B {
     }
 }
 
+/// Номер с форматом, согласованным с текстом (иначе `validate()` даст `NumberTextInvalid`).
 pub fn number(text: &str) -> CeNumber {
+    use rdk_model::numbering::{parse_insert_any, parse_label};
+    let (format, base) = if let Ok(p) = parse_insert_any(text) {
+        let b = (p.base_format != NumberFormat::DecimalMulti).then_some(p.base_format);
+        (NumberFormat::Insert, b)
+    } else {
+        let f = [
+            NumberFormat::Decimal,
+            NumberFormat::DecimalMulti,
+            NumberFormat::RussianLower,
+            NumberFormat::LatinLower,
+            NumberFormat::RomanUpper,
+        ]
+        .into_iter()
+        .find(|&f| parse_label(f, text).is_ok())
+        .unwrap_or(NumberFormat::Other);
+        (f, None)
+    };
     CeNumber {
         text: text.to_owned(),
-        format: NumberFormat::Decimal,
+        format,
         suffix: NumberSuffix::Dot,
         insert_style: None,
-        insert_base_format: None,
+        insert_base_format: base,
         separator: NumberSeparator::Tab,
         run_props: None,
         word: None,
