@@ -2570,6 +2570,7 @@ dependencies = [
  "proptest",
  "quick-xml",
  "rdk-model",
+ "rdk-parser",
  "thiserror 2.0.21",
  "unicode-normalization",
  "zip",
@@ -2630,6 +2631,10 @@ version = "0.1.0"
 [[package]]
 name = "rdk-parser"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+ "rdk-model",
+]
 
 [[package]]
 name = "rdk-security"

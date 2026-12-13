@@ -553,3 +553,23 @@ fn field_spanning_paragraphs_warns() {
     assert_eq!(texts(&i.source), ["один", "два"]);
     assert_eq!(warn(&i, C::FieldResultOnly), 1);
 }
+
+/// S1-15: прямой `w:outlineLvl` попадает в `SourceParagraph::outline_level` (9 и мусор — нет).
+#[test]
+fn outline_level_direct() {
+    let body = r#"<w:p><w:pPr><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>а</w:t></w:r></w:p>
+<w:p><w:pPr><w:outlineLvl w:val="2"/></w:pPr><w:r><w:t>б</w:t></w:r></w:p>
+<w:p><w:pPr><w:outlineLvl w:val="9"/></w:pPr><w:r><w:t>в</w:t></w:r></w:p>
+<w:p><w:r><w:t>г</w:t></w:r></w:p>"#;
+    let i = import(&Docx::new(body).styles(STYLES));
+    let levels: Vec<Option<u8>> = i
+        .source
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            SourceBlock::Paragraph(p) => Some(p.outline_level),
+            SourceBlock::Table(_) => None,
+        })
+        .collect();
+    assert_eq!(levels, vec![Some(0), Some(2), None, None]);
+}

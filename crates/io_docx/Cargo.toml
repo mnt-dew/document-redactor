@@ -22,6 +22,8 @@ workspace = true
 # (сборка фикстур ZIP). Настройка по ADR-0005: `zip` без функций по умолчанию, только deflate
 # через flate2 с бэкендом miniz_oxide (чистый Rust); без bzip2, zstd, lzma, aes, time.
 [dev-dependencies]
+# Разбор номеров, набранных вручную, на эталоне (S1-15); связь разрешена планом этапа 1, п. 3.1.
+rdk-parser = { path = "../parser" }
 # Снимки итоговых свойств (S1-11); как в rdk-model.
 insta = { version = "=1.49.0", default-features = false }
 # Свойство «любой импортированный профиль проходит validate()» (S1-11).

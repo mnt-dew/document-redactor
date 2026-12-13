@@ -1356,6 +1356,7 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
             id_hint: last.map(|b| b.id),
             kind_hint: last.and_then(|b| b.kind).or(style_kind),
             bookmarks,
+            outline_level: ppr.outline_level,
         }
     }
 
