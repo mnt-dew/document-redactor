@@ -222,7 +222,8 @@ pub fn read_ppr(reader: &mut XmlReader<'_>) -> Result<ParsedPPr, XmlError> {
             && let Some(n) = out.num.as_mut()
         {
             if e.is(W_NS, "ilvl") {
-                n.ilvl = int(val(e), &mut out.report).and_then(|v| u8::try_from(v).ok());
+                // Отрицательный и > 255 приводятся к 255: отрисовщик ограничит до 8 (`ilvlOutOfRange`).
+                n.ilvl = int(val(e), &mut out.report).map(|v| u8::try_from(v).unwrap_or(u8::MAX));
             } else if e.is(W_NS, "numId") {
                 n.num_id = int(val(e), &mut out.report).and_then(|v| u32::try_from(v).ok());
             }

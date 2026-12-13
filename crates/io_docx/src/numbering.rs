@@ -87,6 +87,10 @@ pub enum NumberingWarningCode {
     NumberingLimit,
     /// Цикл (или слишком длинная цепочка) `numStyleLink`: список без уровней.
     NumStyleLinkCycle,
+    /// `numStyleLink` ведёт на несуществующий стиль, `numId` или `abstractNum`: список без уровней.
+    NumStyleLinkMissing,
+    /// Повтор `w:abstractNum`/`w:num`/`w:lvl`/`w:lvlOverride` с тем же номером: первый оставлен.
+    NumberingDuplicate,
     /// `numPr` ссылается на несуществующий `w:num`: абзац без номера.
     NumMissing,
     /// У `abstractNum` нет определения нужного уровня: абзац без номера.
@@ -104,6 +108,8 @@ impl NumberingWarningCode {
             Self::NumberFallback => "numberFallback",
             Self::NumberingLimit => "numberingLimit",
             Self::NumStyleLinkCycle => "numStyleLinkCycle",
+            Self::NumStyleLinkMissing => "numStyleLinkMissing",
+            Self::NumberingDuplicate => "numberingDuplicate",
             Self::NumMissing => "numMissing",
             Self::LevelMissing => "levelMissing",
             Self::IlvlOutOfRange => "ilvlOutOfRange",
@@ -187,6 +193,8 @@ struct ReadCnt {
     unsupported: u32,
     limit: u32,
     cycle: u32,
+    link_missing: u32,
+    duplicates: u32,
 }
 
 /// Читает `word/numbering.xml` (декодированный текст). `styles` — стили нумерации для
@@ -215,7 +223,7 @@ pub fn read_numbering(
                 if out.abstracts.len() >= MAX_ABSTRACT_NUMS {
                     cnt.limit += 1;
                 } else {
-                    out.abstracts.entry(id).or_insert(a);
+                    put_first(&mut out.abstracts, id, a, &mut cnt.duplicates);
                 }
             }
         } else if e.is(W_NS, "num") {
@@ -225,7 +233,7 @@ pub fn read_numbering(
                 if out.nums.len() >= MAX_NUMS {
                     cnt.limit += 1;
                 } else {
-                    out.nums.entry(id).or_insert(n);
+                    put_first(&mut out.nums, id, n, &mut cnt.duplicates);
                 }
             }
         } else {
@@ -238,6 +246,8 @@ pub fn read_numbering(
         (C::NumberFormatUnsupported, cnt.unsupported),
         (C::NumberingLimit, cnt.limit),
         (C::NumStyleLinkCycle, cnt.cycle),
+        (C::NumStyleLinkMissing, cnt.link_missing),
+        (C::NumberingDuplicate, cnt.duplicates),
     ] {
         if count > 0 {
             out.warnings.push(NumberingWarning { code, count });
@@ -280,9 +290,12 @@ fn read_abstract(
                     let lvl = read_lvl(r, theme, cnt)?;
                     if let Some(i) = idx
                         && let Some(slot) = a.levels.get_mut(i)
-                        && slot.is_none()
                     {
-                        *slot = Some(lvl);
+                        if slot.is_some() {
+                            cnt.duplicates += 1;
+                        } else {
+                            *slot = Some(lvl);
+                        }
                     }
                 } else if e.is(W_NS, "numStyleLink") {
                     a.num_style_link = val(&e).map(normalize_style_id).filter(|s| !s.is_empty());
@@ -316,7 +329,7 @@ fn read_num(
                     let idx = level_index(int_attr(&e, "ilvl"));
                     let o = read_override(r, theme, cnt)?;
                     if let Some(i) = idx {
-                        overrides.entry(i).or_insert(o);
+                        put_first(&mut overrides, i, o, &mut cnt.duplicates);
                     }
                 } else {
                     skip_subtree(r)?;
@@ -359,6 +372,13 @@ fn clamp_start(v: i64) -> u32 {
     u32::try_from(v.clamp(0, i64::from(MAX_COUNTER))).unwrap_or(0)
 }
 
+/// Пространство имён разметки совместимости.
+const MC_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+/// Расширения, которые мы понимаем в `mc:Choice/@Requires` (ADR-0008, `mc:AlternateContent`):
+/// основное пространство `w` и `w14` (Word 2010; для нумерации это `numFmt custom`, который
+/// отрисовывается как `decimal` с находкой `numberFormatUnsupported`).
+const UNDERSTOOD_NS: [&str; 2] = [W_NS, "http://schemas.microsoft.com/office/word/2010/wordml"];
+
 fn read_lvl(r: &mut XmlReader<'_>, theme: &ThemeFonts, cnt: &mut ReadCnt) -> Result<Lvl, XmlError> {
     let mut l = Lvl {
         start: 0,
@@ -376,51 +396,119 @@ fn read_lvl(r: &mut XmlReader<'_>, theme: &ThemeFonts, cnt: &mut ReadCnt) -> Res
             Some(XmlEvent::End) => return Ok(l),
             Some(XmlEvent::Text(_)) => {}
             Some(XmlEvent::Start(e)) => {
-                if e.is(W_NS, "rPr") {
-                    let p = read_rpr(r, theme)?;
-                    l.run_props = Some(p.props);
-                    continue;
+                if e.is(MC_NS, "AlternateContent") {
+                    read_alternate(r, &mut l, theme, cnt)?;
+                } else {
+                    lvl_child(r, &e, &mut l, theme, cnt)?;
                 }
-                if e.is(W_NS, "start") {
-                    l.start = int_attr(&e, "val").map_or(0, clamp_start);
-                } else if e.is(W_NS, "numFmt") {
-                    l.fmt = match val(&e) {
-                        Some("decimal") => Fmt::Decimal,
-                        Some("upperRoman") => Fmt::RomanUpper,
-                        Some("lowerRoman") => Fmt::RomanLower,
-                        Some("russianUpper") => Fmt::RussianUpper,
-                        Some("russianLower") => Fmt::RussianLower,
-                        Some("upperLetter") => Fmt::LatinUpper,
-                        Some("lowerLetter") => Fmt::LatinLower,
-                        Some("bullet") => Fmt::Bullet,
-                        Some("none") => Fmt::None,
-                        _ => {
-                            cnt.unsupported += 1;
-                            Fmt::Decimal
-                        }
-                    };
-                } else if e.is(W_NS, "lvlRestart") {
-                    l.restart = int_attr(&e, "val").map(clamp_start);
-                } else if e.is(W_NS, "isLgl") {
-                    l.is_lgl = flag(&e);
-                } else if e.is(W_NS, "suff") {
-                    l.suff = match val(&e) {
-                        Some("space") => Suff::Space,
-                        Some("nothing") => Suff::Nothing,
-                        _ => Suff::Tab,
-                    };
-                } else if e.is(W_NS, "lvlText") {
-                    l.text = e
-                        .attr(W_NS, "val")
-                        .map(|v| v.chars().take(MAX_LVL_TEXT).collect())
-                        .unwrap_or_default();
-                } else if e.is(W_NS, "pStyle") {
-                    l.p_style = val(&e).map(normalize_style_id).filter(|s| !s.is_empty());
-                }
-                skip_subtree(r)?;
             }
         }
     }
+}
+
+/// `mc:AlternateContent` внутри `w:lvl`: первый `Choice`, все префиксы `Requires` которого
+/// понятны, иначе `Fallback`; потомки выбранной ветки читаются как прямые потомки `w:lvl`.
+fn read_alternate(
+    r: &mut XmlReader<'_>,
+    l: &mut Lvl,
+    theme: &ThemeFonts,
+    cnt: &mut ReadCnt,
+) -> Result<(), XmlError> {
+    let mut chosen = false;
+    loop {
+        match r.next_event()? {
+            None => return Err(XmlError::Malformed),
+            Some(XmlEvent::End) => return Ok(()),
+            Some(XmlEvent::Text(_)) => {}
+            Some(XmlEvent::Start(e)) => {
+                let take = if chosen {
+                    false
+                } else if e.is(MC_NS, "Choice") {
+                    let ok = e.attr("", "Requires").is_some_and(|req| {
+                        let mut any = false;
+                        let all = req.split_whitespace().all(|p| {
+                            any = true;
+                            r.lookup_prefix(p)
+                                .is_some_and(|u| UNDERSTOOD_NS.contains(&u))
+                        });
+                        any && all
+                    });
+                    chosen = ok;
+                    ok
+                } else if e.is(MC_NS, "Fallback") {
+                    chosen = true;
+                    true
+                } else {
+                    false
+                };
+                if take {
+                    loop {
+                        match r.next_event()? {
+                            None => return Err(XmlError::Malformed),
+                            Some(XmlEvent::End) => break,
+                            Some(XmlEvent::Text(_)) => {}
+                            Some(XmlEvent::Start(c)) => lvl_child(r, &c, l, theme, cnt)?,
+                        }
+                    }
+                } else {
+                    skip_subtree(r)?;
+                }
+            }
+        }
+    }
+}
+
+/// Один потомок `w:lvl`; читает элемент до конца.
+fn lvl_child(
+    r: &mut XmlReader<'_>,
+    e: &Element,
+    l: &mut Lvl,
+    theme: &ThemeFonts,
+    cnt: &mut ReadCnt,
+) -> Result<(), XmlError> {
+    if e.is(W_NS, "rPr") {
+        let p = read_rpr(r, theme)?;
+        l.run_props = Some(p.props);
+        return Ok(());
+    }
+    if e.is(W_NS, "start") {
+        l.start = int_attr(e, "val").map_or(0, clamp_start);
+    } else if e.is(W_NS, "numFmt") {
+        l.fmt = match val(e) {
+            Some("decimal") => Fmt::Decimal,
+            Some("upperRoman") => Fmt::RomanUpper,
+            Some("lowerRoman") => Fmt::RomanLower,
+            Some("russianUpper") => Fmt::RussianUpper,
+            Some("russianLower") => Fmt::RussianLower,
+            Some("upperLetter") => Fmt::LatinUpper,
+            Some("lowerLetter") => Fmt::LatinLower,
+            Some("bullet") => Fmt::Bullet,
+            Some("none") => Fmt::None,
+            // `custom`, `decimalZero`, `ordinal` и прочие.
+            _ => {
+                cnt.unsupported += 1;
+                Fmt::Decimal
+            }
+        };
+    } else if e.is(W_NS, "lvlRestart") {
+        l.restart = int_attr(e, "val").map(clamp_start);
+    } else if e.is(W_NS, "isLgl") {
+        l.is_lgl = flag(e);
+    } else if e.is(W_NS, "suff") {
+        l.suff = match val(e) {
+            Some("space") => Suff::Space,
+            Some("nothing") => Suff::Nothing,
+            _ => Suff::Tab,
+        };
+    } else if e.is(W_NS, "lvlText") {
+        l.text = e
+            .attr(W_NS, "val")
+            .map(|v| v.chars().take(MAX_LVL_TEXT).collect())
+            .unwrap_or_default();
+    } else if e.is(W_NS, "pStyle") {
+        l.p_style = val(e).map(normalize_style_id).filter(|s| !s.is_empty());
+    }
+    skip_subtree(r)
 }
 
 impl Numbering {
@@ -453,12 +541,14 @@ impl Numbering {
         for start in ids {
             let mut cur = start;
             let mut seen = BTreeSet::new();
-            let mut ok = false;
+            // 0 — найден список с уровнями; 1 — нет стиля/numId/abstractNum; 2 — цикл или длинная цепочка.
+            let mut res = 2u8;
             for _ in 0..=MAX_LINK_HOPS {
                 if !seen.insert(cur) {
                     break;
                 }
                 let Some(a) = self.abstracts.get(&cur) else {
+                    res = 1;
                     break;
                 };
                 let link = a
@@ -466,7 +556,7 @@ impl Numbering {
                     .as_ref()
                     .filter(|_| a.levels.iter().all(Option::is_none));
                 let Some(link) = link else {
-                    ok = true;
+                    res = 0;
                     break;
                 };
                 let next = styles
@@ -478,13 +568,18 @@ impl Numbering {
                     .map(|n| n.abstract_id);
                 match next {
                     Some(n) => cur = n,
-                    None => break,
+                    None => {
+                        res = 1;
+                        break;
+                    }
                 }
             }
-            if ok {
-                self.effective.insert(start, cur);
-            } else {
-                cnt.cycle += 1;
+            match res {
+                0 => {
+                    self.effective.insert(start, cur);
+                }
+                1 => cnt.link_missing += 1,
+                _ => cnt.cycle += 1,
             }
         }
     }
@@ -578,6 +673,8 @@ impl NumberingRenderer<'_> {
                 .get(&i)
                 .and_then(|o| o.start)
                 .or_else(|| lvl_at(i).map(|l| l.start))
+                // Уровень не определён (в `%n` на него) — считается цифрами со значением 1; у
+                // определённого уровня `start` по умолчанию 0 (ECMA-376), см. `read_lvl`.
                 .unwrap_or(1)
         };
 
@@ -721,5 +818,15 @@ impl NumberingRenderer<'_> {
         .filter(|(_, n)| *n > 0)
         .map(|(code, count)| NumberingWarning { code, count })
         .collect()
+    }
+}
+
+/// Вставляет, если ключа ещё нет; иначе первый остаётся, повтор считается.
+fn put_first<K: Ord, V>(m: &mut BTreeMap<K, V>, k: K, v: V, dups: &mut u32) {
+    match m.entry(k) {
+        std::collections::btree_map::Entry::Vacant(e) => {
+            e.insert(v);
+        }
+        std::collections::btree_map::Entry::Occupied(_) => *dups += 1,
     }
 }
