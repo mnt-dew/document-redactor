@@ -34,6 +34,11 @@ const FLAG_ENCRYPTED: u16 = 1 << 0;
 const FLAG_DESCRIPTOR: u16 = 1 << 3;
 const FLAG_STRONG_ENCRYPTION: u16 = 1 << 6;
 const FLAG_MASKED_HEADERS: u16 = 1 << 13;
+/// Значимые биты флагов, которые обязаны совпадать в локальном заголовке и каталоге: шифрование
+/// (0), дескриптор данных (3), усиленное шифрование (6), маскирование заголовков (13). Прочие
+/// (уровень сжатия 1–2, UTF-8 — 11) разные писатели ставят по-разному и на разбор не влияют.
+const FLAGS_SIGNIFICANT: u16 =
+    FLAG_ENCRYPTED | FLAG_DESCRIPTOR | FLAG_STRONG_ENCRYPTION | FLAG_MASKED_HEADERS;
 
 /// Метод сжатия записи.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +109,8 @@ struct Directory {
     entries: u64,
     cd_offset: u64,
     cd_end: u64,
+    /// Размер каталога, заявленный в EOCD (или в ZIP64 EOCD).
+    cd_size: u64,
 }
 
 /// Находит единственную EOCD и, если нужно, ZIP64 EOCD (ADR-0005 п. 3).
@@ -162,9 +169,10 @@ fn find_directory(b: &[u8], limits: &Limits) -> Result<Directory, ContainerError
         if !has_sig(rec, 0, SIG_ZIP64_EOCD) {
             return Err(corrupt(Corruption::BadZip64));
         }
-        // Запись ZIP64 EOCD кончается ровно на локаторе.
+        // Запись ZIP64 EOCD версии 1 — ровно 44 байта после поля размера (без расширяемых данных)
+        // и кончается ровно на локаторе.
         let rec_size = u64_at(rec, 4);
-        if rec_size < (ZIP64_EOCD_MIN_LEN - 12) as u64
+        if rec_size != (ZIP64_EOCD_MIN_LEN - 12) as u64
             || z_off.checked_add(12).and_then(|x| x.checked_add(rec_size)) != Some(loc as u64)
         {
             return Err(corrupt(Corruption::BadZip64));
@@ -197,6 +205,7 @@ fn find_directory(b: &[u8], limits: &Limits) -> Result<Directory, ContainerError
             entries: z_entries,
             cd_offset: z_cd_offset,
             cd_end: z_off,
+            cd_size: z_cd_size,
         }
     } else {
         if disk != 0 || cd_disk != 0 || entries_disk != entries {
@@ -206,6 +215,7 @@ fn find_directory(b: &[u8], limits: &Limits) -> Result<Directory, ContainerError
             entries: u64::from(entries),
             cd_offset: u64::from(cd_offset),
             cd_end: pos as u64,
+            cd_size: u64::from(cd_size),
         }
     };
 
@@ -225,10 +235,9 @@ fn find_directory(b: &[u8], limits: &Limits) -> Result<Directory, ContainerError
     if dir.cd_offset + cd.len() as u64 != dir.cd_end {
         return Err(corrupt(Corruption::BadCentralDirectory));
     }
-    // Сигнатуры конца каталога внутри каталога (в именах, extra-полях, комментариях записей) —
-    // попытка подсунуть другим читателям иной каталог.
-    if contains_any(cd, &[SIG_EOCD, SIG_ZIP64_EOCD, SIG_ZIP64_LOCATOR]) {
-        return Err(corrupt(Corruption::MultipleEndOfCentralDirectory));
+    // Размер каталога в EOCD не должен лгать: иной читатель мог бы увидеть другой каталог.
+    if dir.cd_end.checked_sub(dir.cd_offset) != Some(dir.cd_size) {
+        return Err(corrupt(Corruption::BadCentralDirectory));
     }
     Ok(dir)
 }
@@ -332,6 +341,21 @@ fn parse_central(
             extra_len,
             Corruption::BadCentralDirectory,
         )?;
+        let comment = slice(
+            b,
+            name_off + name_len + extra_len,
+            comment_len,
+            Corruption::BadCentralDirectory,
+        )?;
+        // Сигнатуры конца каталога в имени, extra-поле или комментарии записи — попытка подсунуть
+        // другим читателям иной каталог. Ищем только там: в фиксированных полях (CRC, размеры,
+        // смещения) случайные совпадения допустимы.
+        if [raw_name, extra, comment]
+            .iter()
+            .any(|f| contains_any(f, &[SIG_EOCD, SIG_ZIP64_EOCD, SIG_ZIP64_LOCATOR]))
+        {
+            return Err(corrupt(Corruption::MultipleEndOfCentralDirectory));
+        }
         parse_extra(
             extra,
             Corruption::BadCentralDirectory,
@@ -499,7 +523,10 @@ pub(crate) fn scan(b: &[u8], limits: &Limits) -> Result<Vec<RawEntry>, Container
             RawMethod::Deflated => 8,
         };
         let mismatch = || ContainerError::corrupted_in(Corruption::HeaderMismatch, &part);
-        if lname != e.raw_name.as_slice() || lflags != cflags || lmethod != cmethod {
+        if lname != e.raw_name.as_slice()
+            || (lflags & FLAGS_SIGNIFICANT) != (cflags & FLAGS_SIGNIFICANT)
+            || lmethod != cmethod
+        {
             return Err(mismatch());
         }
         parse_extra(

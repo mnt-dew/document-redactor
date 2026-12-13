@@ -20,6 +20,39 @@ pub(crate) fn name_key(name: &str) -> String {
     name.to_lowercase()
 }
 
+/// Невидимые символы форматирования (категория Cf): нулевой ширины, управление направлением
+/// письма, BOM, мягкий перенос.
+fn is_invisible(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}'
+        | '\u{200B}'..='\u{200F}'
+        | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{2064}'
+        | '\u{2066}'..='\u{2069}'
+        | '\u{FEFF}')
+}
+
+/// Имя устройства Windows (CON, PRN, AUX, NUL, COM1–9, LPT1–9) в сегменте: в любом регистре и
+/// с любым расширением (`nul.txt` тоже открывает устройство).
+fn is_windows_device(segment: &str) -> bool {
+    let stem = segment.split('.').next().unwrap_or_default();
+    let up = stem.to_ascii_uppercase();
+    if matches!(
+        up.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    ["COM", "LPT"].iter().any(|p| {
+        up.strip_prefix(p).is_some_and(|n| {
+            matches!(
+                n,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    })
+}
+
 /// Проверяет сырое имя записи.
 pub(crate) fn check_name(raw: &[u8], max_len: usize) -> Result<EntryName, ContainerError> {
     let bad = || ContainerError::corrupted(Corruption::BadName);
@@ -30,21 +63,28 @@ pub(crate) fn check_name(raw: &[u8], max_len: usize) -> Result<EntryName, Contai
     if name.is_empty() || name.starts_with('/') {
         return Err(bad());
     }
-    // `\` — разделитель путей Windows; `:` — буква диска и потоки NTFS.
-    if name
-        .chars()
-        .any(|c| c == '\\' || c == ':' || c.is_control())
-    {
+    // `\` — разделитель путей Windows; `:` — буква диска и потоки NTFS; `<>"|?*` запрещены в
+    // именах Windows; невидимые символы (Cf) позволяют подделать вид имени.
+    if name.chars().any(|c| {
+        matches!(c, '\\' | ':' | '<' | '>' | '"' | '|' | '?' | '*')
+            || c.is_control()
+            || is_invisible(c)
+    }) {
         return Err(bad());
     }
     let (body, is_dir) = match name.strip_suffix('/') {
         Some(b) => (b, true),
         None => (name, false),
     };
-    if body
-        .split('/')
-        .any(|s| s.is_empty() || s == "." || s == "..")
-    {
+    if body.split('/').any(|s| {
+        s.is_empty()
+            || s == "."
+            || s == ".."
+            // Windows отбрасывает завершающие точки и пробелы: «a.» и «a» — одно имя.
+            || s.ends_with('.')
+            || s.ends_with(' ')
+            || is_windows_device(s)
+    }) {
         return Err(bad());
     }
     Ok(EntryName {
@@ -92,6 +132,65 @@ mod tests {
             "a\nb",
             "..",
             "../",
+        ] {
+            assert!(!ok(s), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn windows_devices_and_trailing_dots() {
+        for s in [
+            "CON",
+            "con",
+            "word/NUL",
+            "word/nul.txt",
+            "Aux.tar.gz",
+            "prn.xml",
+            "COM1",
+            "com9.bin",
+            "LPT1",
+            "a/lpt5.png/b",
+            "COM\u{b9}",
+            "CONIN$",
+            "a.",
+            "word/a. /b",
+            "a ",
+            "word./x",
+            "x/y ",
+        ] {
+            assert!(!ok(s), "{s:?}");
+        }
+        // Похожие, но безопасные имена.
+        for s in [
+            "console.xml",
+            "com10",
+            "com0",
+            "lpt",
+            "auxiliary/nul1",
+            "a.b",
+            "_rels/.rels",
+        ] {
+            assert!(ok(s), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn forbidden_chars_and_invisible() {
+        for s in [
+            "a<b",
+            "a>b",
+            "a\"b",
+            "a|b",
+            "a?b",
+            "a*b",
+            "a\u{200B}b",
+            "a\u{200F}",
+            "\u{202E}fdp.exe",
+            "\u{2066}a",
+            "a\u{2069}",
+            "\u{FEFF}a",
+            "a\u{202A}b",
+            "a\u{AD}b",
         ] {
             assert!(!ok(s), "{s:?}");
         }

@@ -44,8 +44,8 @@ pub struct WriteEntry<'b> {
 }
 
 fn internal(part: &str) -> ContainerError {
-    // Отказ самой записи в память — не «вина» входа; ближайший код — повреждённые данные.
-    ContainerError::corrupted_in(Corruption::BadData, part)
+    // Отказ самой записи (не вход вызывающего): отдельный вид ошибки, код `internal`.
+    ContainerError::internal(Some(part))
 }
 
 /// Проверка входа до сжатия: имена, дубликаты, число записей, размеры.
@@ -84,6 +84,11 @@ fn precheck(entries: &[WriteEntry<'_>], limits: &Limits) -> Result<(), Container
     Ok(())
 }
 
+// ВНИМАНИЕ: пробное сжатие обязано давать тот же размер, что и сжатие внутри `zip`: оба идут
+// через `flate2` (бэкенд `miniz_oxide`) на уровне `DEFLATE_LEVEL`. При смене версий `zip`
+// или `flate2` (они закреплены через `=`) или уровня проверить, что это по-прежнему так, иначе
+// запись вне порога коэффициента не пройдёт самопроверку чтением (тест
+// `write_falls_back_to_stored_for_extreme_ratio`).
 /// Метод, которым запись будет записана. Deflate большой записи, сжатой сильнее `max_ratio`,
 /// при чтении был бы отвергнут как «бомба» (например, однотонное изображение BMP): такая запись
 /// пишется без сжатия. Решение зависит только от содержимого — запись остаётся детерминированной.
@@ -108,7 +113,7 @@ fn effective_method(e: &WriteEntry<'_>, limits: &Limits) -> Method {
 /// # Errors
 /// `LimitsExceeded` — вход или результат не пройдёт чтение с теми же `limits` (число записей,
 /// размеры, коэффициент сжатия, размер файла); `Corrupted(BadName | DuplicateName)` —
-/// недопустимое или повторяющееся имя.
+/// недопустимое или повторяющееся имя; `Internal` — сбой самой записи.
 pub fn write(entries: &[WriteEntry<'_>], limits: &Limits) -> Result<Vec<u8>, ContainerError> {
     precheck(entries, limits)?;
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
@@ -130,7 +135,7 @@ pub fn write(entries: &[WriteEntry<'_>], limits: &Limits) -> Result<Vec<u8>, Con
     }
     let bytes = zip
         .finish()
-        .map_err(|_| ContainerError::corrupted(Corruption::BadData))?
+        .map_err(|_| ContainerError::internal(None))?
         .into_inner();
 
     // Самопроверка: архив читается тем же кодом с теми же лимитами и даёт те же данные.

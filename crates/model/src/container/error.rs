@@ -118,6 +118,12 @@ pub enum ContainerError {
         /// Имя части OPC, если нарушение относится к одной записи.
         part: Option<String>,
     },
+    /// Внутренний сбой при записи (не вина входных данных; код `internal`).
+    #[error("внутренняя ошибка контейнера")]
+    Internal {
+        /// Имя части OPC, если сбой относится к одной записи.
+        part: Option<String>,
+    },
 }
 
 impl ContainerError {
@@ -127,6 +133,7 @@ impl ContainerError {
         match self {
             Self::LimitsExceeded { .. } => "limits_exceeded",
             Self::Corrupted { .. } => "corrupted",
+            Self::Internal { .. } => "internal",
         }
     }
 
@@ -141,6 +148,12 @@ impl ContainerError {
         }
     }
 
+    pub(crate) fn internal(part: Option<&str>) -> Self {
+        Self::Internal {
+            part: part.map(str::to_string),
+        }
+    }
+
     pub(crate) fn corrupted(reason: Corruption) -> Self {
         Self::Corrupted { reason, part: None }
     }
@@ -150,5 +163,24 @@ impl ContainerError {
             reason,
             part: Some(part.to_string()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes() {
+        assert_eq!(ContainerError::internal(None).code(), "internal");
+        assert_eq!(ContainerError::internal(Some("a")).code(), "internal");
+        assert_eq!(
+            ContainerError::limit(LimitKind::Total).code(),
+            "limits_exceeded"
+        );
+        assert_eq!(
+            ContainerError::corrupted(Corruption::BadData).code(),
+            "corrupted"
+        );
     }
 }
