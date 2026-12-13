@@ -43,6 +43,10 @@ struct RawEntry {
     local_name: Option<Vec<u8>>,
     local_method: Option<u16>,
     local_usize: Option<u32>,
+    /// Флаги в локальном заголовке вместо флагов каталога.
+    local_flags: Option<u16>,
+    /// Extra-поля записи в центральном каталоге (после ZIP64, если он есть).
+    cd_extra: Vec<u8>,
     /// Дескриптор данных после payload (для флага 3).
     descriptor: Option<Vec<u8>>,
     /// Смещение локального заголовка в каталоге вместо фактического.
@@ -61,6 +65,8 @@ fn stored(name: &str, content: &[u8]) -> RawEntry {
         local_name: None,
         local_method: None,
         local_usize: None,
+        local_flags: None,
+        cd_extra: Vec::new(),
         descriptor: None,
         offset: None,
     }
@@ -86,6 +92,10 @@ struct Raw {
     zip64: bool,
     /// Число записей в EOCD вместо фактического.
     eocd_entries: Option<u64>,
+    /// Поправка к размеру каталога в EOCD (ZIP64 EOCD при `zip64`).
+    cd_size_delta: i64,
+    /// Сырой хвост ZIP64 EOCD вместо размера 44 (расширяемые данные), если задан.
+    zip64_rec_size: Option<u64>,
 }
 
 fn put16(v: &mut Vec<u8>, x: u16) {
@@ -116,7 +126,7 @@ impl Raw {
             let desc = e.flags & 8 != 0;
             out.extend_from_slice(b"PK\x03\x04");
             put16(&mut out, if self.zip64 { 45 } else { 20 });
-            put16(&mut out, e.flags);
+            put16(&mut out, e.local_flags.unwrap_or(e.flags));
             put16(&mut out, e.local_method.unwrap_or(e.method));
             put16(&mut out, 0);
             put16(&mut out, 0x21);
@@ -159,7 +169,10 @@ impl Raw {
             put32(&mut out, m32(e.csize));
             put32(&mut out, m32(e.usize));
             put16(&mut out, e.name.len() as u16);
-            put16(&mut out, if self.zip64 { 28 } else { 0 });
+            put16(
+                &mut out,
+                (if self.zip64 { 28 } else { 0 }) + e.cd_extra.len() as u16,
+            );
             put16(&mut out, 0);
             put16(&mut out, 0);
             put16(&mut out, 0);
@@ -173,13 +186,14 @@ impl Raw {
                 put64(&mut out, e.csize);
                 put64(&mut out, off);
             }
+            out.extend_from_slice(&e.cd_extra);
         }
-        let cd_size = out.len() as u64 - cd_offset;
+        let cd_size = (out.len() as u64 - cd_offset).wrapping_add_signed(self.cd_size_delta);
         let n = self.eocd_entries.unwrap_or(self.entries.len() as u64);
         if self.zip64 {
             let z_off = out.len() as u64;
             out.extend_from_slice(b"PK\x06\x06");
-            put64(&mut out, 44);
+            put64(&mut out, self.zip64_rec_size.unwrap_or(44));
             put16(&mut out, 45);
             put16(&mut out, 45);
             put32(&mut out, 0);
@@ -188,6 +202,9 @@ impl Raw {
             put64(&mut out, n);
             put64(&mut out, cd_size);
             put64(&mut out, cd_offset);
+            if let Some(sz) = self.zip64_rec_size {
+                out.extend(std::iter::repeat_n(0u8, sz.saturating_sub(44) as usize));
+            }
             out.extend_from_slice(b"PK\x06\x07");
             put32(&mut out, 0);
             put64(&mut out, z_off);
@@ -548,6 +565,15 @@ fn extra_eocd_in_comment() {
     let mut comment = b"note ".to_vec();
     comment.extend_from_slice(b"PK\x05\x06");
     comment.extend_from_slice(&[0; 18]);
+    // Фальшивая EOCD ровно в конце файла: читатель, ищущий с конца, выберет её; настоящий
+    // каталог при этом не сходится по размеру.
+    let raw = Raw {
+        comment: comment.clone(),
+        ..Raw::new(sample())
+    };
+    expect_corrupted(&raw.build(), Corruption::BadCentralDirectory);
+    // Фальшивая EOCD не в самом конце: выбрана настоящая, сигнатура найдена в комментарии.
+    comment.push(b'x');
     let raw = Raw {
         comment,
         ..Raw::new(sample())
@@ -742,4 +768,252 @@ fn write_falls_back_to_stored_for_extreme_ratio() {
     let info: Vec<_> = z.entries().collect();
     assert!(!info[0].deflated);
     assert_eq!(info[0].compressed_size, 3 << 20);
+}
+
+// ---------------------------------------------------------------- исправления по ревью S1-07
+
+#[test]
+fn false_cd_size_in_eocd() {
+    // Размер каталога в EOCD завышен или занижен — в обычном и в ZIP64-архиве.
+    for zip64 in [false, true] {
+        for delta in [-10i64, -1, 1, 10, 1 << 20] {
+            let raw = Raw {
+                zip64,
+                cd_size_delta: delta,
+                ..Raw::new(sample())
+            };
+            expect_corrupted(&raw.build(), Corruption::BadCentralDirectory);
+        }
+    }
+}
+
+#[test]
+fn zip64_eocd_with_extensible_data_is_rejected() {
+    let raw = Raw {
+        zip64: true,
+        zip64_rec_size: Some(52),
+        ..Raw::new(sample())
+    };
+    expect_corrupted(&raw.build(), Corruption::BadZip64);
+}
+
+#[test]
+fn structured_budget_does_not_depend_on_name() {
+    // Две части по 600 байт под «безобидным» расширением, лимит XML/JSON — 1000.
+    let entries = vec![
+        stored("word/doc.dat", &[b'x'; 600]),
+        stored("word/doc2.dat", &[b'y'; 600]),
+    ];
+    let limits = Limits {
+        max_structured_total: 1000,
+        ..Limits::default()
+    };
+    let bytes = Raw::new(entries).build();
+    // Через `read` (произвольные данные) бюджет не расходуется.
+    let mut z = SafeZip::open(&bytes, &limits).unwrap();
+    assert!(z.read("word/doc.dat").is_ok());
+    assert!(z.read("word/doc2.dat").is_ok());
+    // Через `read_structured` — расходуется всегда.
+    let mut z = SafeZip::open(&bytes, &limits).unwrap();
+    assert_eq!(z.read_structured("word/doc.dat").unwrap().len(), 600);
+    assert!(matches!(
+        z.read_structured("word/doc2.dat"),
+        Err(ContainerError::LimitsExceeded {
+            limit: LimitKind::StructuredTotal,
+            ..
+        })
+    ));
+    // Смешанное чтение: `read` с расширением .xml тоже считается (консервативная проверка).
+    let bytes = Raw::new(vec![
+        stored("a.dat", &[b'x'; 600]),
+        stored("b.xml", &[b'y'; 600]),
+    ])
+    .build();
+    let mut z = SafeZip::open(&bytes, &limits).unwrap();
+    assert!(z.read_structured("a.dat").is_ok());
+    assert!(matches!(
+        z.read("b.xml"),
+        Err(ContainerError::LimitsExceeded {
+            limit: LimitKind::StructuredTotal,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn read_structured_missing_part() {
+    let bytes = Raw::new(sample()).build();
+    let mut z = SafeZip::open(&bytes, &Limits::default()).unwrap();
+    assert!(matches!(
+        z.read_structured("nope.xml"),
+        Err(ContainerError::Corrupted {
+            reason: Corruption::MissingPart,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn repeated_reads_count_against_total() {
+    let bytes = Raw::new(vec![stored("assets/a.bin", &[7u8; 600])]).build();
+    let limits = Limits {
+        max_total: 1000,
+        ..Limits::default()
+    };
+    let mut z = SafeZip::open(&bytes, &limits).unwrap();
+    assert!(z.read("assets/a.bin").is_ok());
+    assert_eq!(z.total_read(), 600);
+    assert!(matches!(
+        z.read("assets/a.bin"),
+        Err(ContainerError::LimitsExceeded {
+            limit: LimitKind::Total,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn masked_headers_flag_is_rejected() {
+    let mut e = sample();
+    e[1].flags = 1 << 13;
+    expect_corrupted(&Raw::new(e).build(), Corruption::Encrypted);
+}
+
+#[test]
+fn eocd_signatures_in_name_and_extra() {
+    let mut in_name = sample();
+    in_name[1].name = b"xPK\x05\x06y".to_vec();
+    expect_corrupted(
+        &Raw::new(in_name).build(),
+        Corruption::MultipleEndOfCentralDirectory,
+    );
+    for sig in [b"PK\x05\x06", b"PK\x06\x06", b"PK\x06\x07"] {
+        let mut in_extra = sample();
+        let mut extra = vec![0xFE, 0xCA, 4, 0];
+        extra.extend_from_slice(sig);
+        in_extra[1].cd_extra = extra;
+        expect_corrupted(
+            &Raw::new(in_extra).build(),
+            Corruption::MultipleEndOfCentralDirectory,
+        );
+    }
+}
+
+#[test]
+fn harmless_central_extra_is_accepted() {
+    // Посторонний extra-блок без сигнатур; в фиксированных полях сигнатуры не ищутся.
+    let mut e = sample();
+    e[1].cd_extra = vec![0xFE, 0xCA, 2, 0, 1, 2];
+    e[0].crc = u32::from_le_bytes(*b"PK\x05\x06");
+    let bytes = Raw::new(e).build();
+    // CRC изменён нарочно: открытие проходит, чтение даёт BadData, но не EOCD-ошибку.
+    assert!(SafeZip::open(&bytes, &Limits::default()).is_ok());
+    expect_corrupted(&bytes, Corruption::BadData);
+    let mut ok = sample();
+    ok[1].cd_extra = vec![0xFE, 0xCA, 2, 0, 1, 2];
+    assert!(open_and_read_all(&Raw::new(ok).build(), &Limits::default()).is_ok());
+}
+
+#[test]
+fn garbage_after_deflate_stream() {
+    let mut e = deflated("word/document.xml", &b"<w:p/>".repeat(50));
+    e.payload.extend_from_slice(b"JUNK-AFTER-STREAM");
+    e.csize = e.payload.len() as u64;
+    expect_corrupted(&Raw::new(vec![e]).build(), Corruption::BadData);
+
+    // Усечённый поток deflate.
+    let mut t = deflated("word/document.xml", &b"<w:p/>".repeat(50));
+    t.payload.truncate(t.payload.len() - 3);
+    t.csize = t.payload.len() as u64;
+    expect_corrupted(&Raw::new(vec![t]).build(), Corruption::BadData);
+}
+
+#[test]
+fn zip64_values_over_limits() {
+    // Огромный распакованный размер в ZIP64-extra.
+    let mut e = sample();
+    e[1].usize = 1 << 40;
+    let raw = Raw {
+        zip64: true,
+        ..Raw::new(e)
+    };
+    expect_limit(&raw.build(), &Limits::default(), LimitKind::EntrySize);
+
+    // Огромный сжатый размер.
+    let mut c = sample();
+    c[1].csize = 1 << 40;
+    let raw = Raw {
+        zip64: true,
+        ..Raw::new(c)
+    };
+    expect_corrupted_any(&raw.build());
+
+    // Огромное смещение локального заголовка в ZIP64-extra.
+    for off in [1u64 << 40, 1 << 63, u64::MAX - 1, u64::from(u32::MAX)] {
+        let mut o = sample();
+        o[2].offset = Some(off);
+        let raw = Raw {
+            zip64: true,
+            ..Raw::new(o)
+        };
+        expect_corrupted_any(&raw.build());
+    }
+
+    // Огромное число записей в ZIP64 EOCD.
+    let raw = Raw {
+        zip64: true,
+        eocd_entries: Some(1 << 40),
+        ..Raw::new(sample())
+    };
+    expect_limit(&raw.build(), &Limits::default(), LimitKind::Entries);
+}
+
+fn expect_corrupted_any(bytes: &[u8]) {
+    match open_and_read_all(bytes, &Limits::default()) {
+        Err(ContainerError::Corrupted { .. } | ContainerError::LimitsExceeded { .. }) => {}
+        other => panic!("ожидалась ошибка контейнера, получено {other:?}"),
+    }
+}
+
+#[test]
+fn local_flags_only_significant_bits_compared() {
+    // Биты 1–2 (уровень сжатия) и 11 (UTF-8) в локальном заголовке могут отличаться.
+    for lf in [0b110u16, 1 << 11, 0b110 | (1 << 11)] {
+        let mut e = sample();
+        e[1].local_flags = Some(lf);
+        assert!(
+            open_and_read_all(&Raw::new(e).build(), &Limits::default()).is_ok(),
+            "{lf:#b}"
+        );
+    }
+    // Значимый бит (дескриптор данных, 3) — расхождение недопустимо.
+    let mut e = sample();
+    e[1].local_flags = Some(1 << 3);
+    expect_corrupted(&Raw::new(e).build(), Corruption::HeaderMismatch);
+}
+
+#[test]
+fn windows_device_and_invisible_names_in_archive() {
+    for name in ["word/NUL.xml", "con", "word/a.", "a\u{202E}b.xml", "a?.xml"] {
+        let bytes = Raw::new(vec![stored(name, b"x")]).build();
+        expect_corrupted(&bytes, Corruption::BadName);
+    }
+}
+
+#[test]
+fn golden_docx_container_opens() {
+    // Реальный эталон (обезличенный): все части проходят проверку имён и читаются.
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/golden/dkp-zdanie-ds1/before.docx"
+    );
+    let bytes = std::fs::read(path).unwrap();
+    let mut z = SafeZip::open(&bytes, &Limits::default()).unwrap();
+    let names: Vec<(String, bool)> = z.entries().map(|e| (e.name, e.is_dir)).collect();
+    assert!(names.iter().any(|(n, _)| n == "word/document.xml"));
+    for (n, is_dir) in names {
+        if !is_dir {
+            z.read_structured(&n).unwrap();
+        }
+    }
 }

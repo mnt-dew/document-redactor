@@ -14,7 +14,9 @@ pub struct Limits {
     pub max_entries: usize,
     /// Одна запись в распакованном виде, байт.
     pub max_entry_size: u64,
-    /// Сумма распакованных XML/JSON-частей (`.xml`, `.rels`, `.json`), байт.
+    /// Сумма распакованных XML/JSON-частей, байт: всё, что прочитано через
+    /// `SafeZip::read_structured` (независимо от имени), и, дополнительно и консервативно, всё,
+    /// что читается через `SafeZip::read` и имеет расширение `.xml`, `.rels`, `.json`.
     pub max_structured_total: u64,
     /// Сумма распакованного всего, байт.
     pub max_total: u64,
@@ -41,7 +43,8 @@ impl Default for Limits {
     }
 }
 
-/// XML/JSON-часть (идёт в `max_structured_total`): по расширению, без учёта регистра.
+/// XML/JSON-часть по расширению (дополнительная консервативная проверка), без учёта регистра.
+/// Основной учёт — по способу использования: `SafeZip::read_structured`.
 pub(crate) fn is_structured(name: &str) -> bool {
     let ext = name
         .rsplit_once('.')
