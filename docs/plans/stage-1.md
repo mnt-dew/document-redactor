@@ -162,7 +162,7 @@ pub mod rdk {
 impl Document { pub fn validate(&self) -> Result<(), Vec<Invariant>>; }
 pub trait IdSource { fn next_id(&mut self) -> CeId; }      // RandomIds (v4) / SeqIds (тесты)
 pub mod numbering { /* NumberFormat, format_label(), parse_label(), next_insert("5") -> "5(1)" */ }
-pub mod edit { pub fn apply(doc: &mut Document, op: &StructureEdit) -> Result<EditUndo, EditError>; }
+pub mod edit { pub fn apply(doc: &mut Document, op: &StructureEdit, ids: &mut dyn IdSource) -> Result<EditUndo, EditError>; }
 pub mod source {                                            // вход распознавания (DOCX, позже PDF/OCR)
     pub struct SourceDocument { pub blocks: Vec<SourceBlock>, pub footnotes: Vec<SourceFootnote>,
                                 pub sections: Vec<SectionSetup>, pub headers_footers: Vec<HeaderFooter> }
@@ -492,6 +492,7 @@ documentClose(handle: string): Promise<void>
   - `mergeIntoPrevious` переносит абзацы в предыдущую СЕ;
   - `splitOut` делает из абзаца СЕ вида «как у соседей» или `other` с находкой;
   - UUID сохраняются, новые выдаёт `IdSource`.
+  - `outdent` — как в Word: следующие за СЕ соседи становятся её потомками; `mergeIntoPrevious` отказывает при ссылках `ceRef` на СЕ; `starts_at` первого раздела переносится на новый первый лист;
 - Приёмка: `proptest`: после любой последовательности операций `validate()` проходит, текст документа (в порядке обхода) не меняется, `apply` + `undo` возвращают исходное дерево.
 
 ### Блок D. Импорт DOCX (`crates/io_docx`)
@@ -654,6 +655,9 @@ documentClose(handle: string): Promise<void>
   - команды `importDocx`, `importDocxContinue`, `importEdit`, `importUndo`, `importCommit`, `importCancel`;
   - сеанс хранит исходник, модель, находки, `origin`, стек отмены;
   - построение `OutlineNode` и `SourceParagraphView`;
+  - после `indent` у подпункта остаётся номер вида «2.» (`apply` номера не пересчитывает, S1-09): ставить находку «номер не соответствует уровню» и/или перенумеровывать (ED-3);
+  - стек отмены ограничить по глубине (каждая запись `EditUndo` хранит копии потомков контейнера); `undo` отказывает (`Stale`), если контейнер изменён другой правкой; текстовые правки ED-9 этот механизм не покрывает;
+  - для `splitOut` вида `other` (`EditUndo.unrecognized`) создавать находку PARSE-3;
   - разбор в фоновом потоке с флагом отмены между фазами.
 - Приёмка: тест полного сценария на эталоне 12.1 без UI (с подменой диалога); правки и отмена через команды дают ожидаемый `outline()`.
 
