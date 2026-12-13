@@ -61,8 +61,8 @@ pub struct SourceParagraph {
     pub kind_hint: Option<CeKind>,
     /// Все закладки `_rdk…` абзаца, от внешней СЕ к внутренней (дубликаты UUID отброшены).
     pub bookmarks: Vec<RdkBookmark>,
-    /// Прямой `w:outlineLvl` абзаца, 0..=8 (S1-15, PARSE-2); `None` — не задан или «основной
-    /// текст» (9). Уровень из стиля сюда не входит: стиль — в `style`.
+    /// Итоговый `w:outlineLvl` абзаца (S1-15, PARSE-2): прямой, иначе из стиля по `basedOn`.
+    /// 0..=8 — уровень структуры, 9 — явно «основной текст»; `None` — не задан нигде.
     pub outline_level: Option<u8>,
 }
 

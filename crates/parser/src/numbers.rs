@@ -76,6 +76,10 @@ pub struct ParsedNumber {
     pub label: Option<Label>,
     /// Римский номер набран кириллицей и приведён к латинице (находка «исправлено»).
     pub cyrillic_fixed: bool,
+    /// Пониженное доверие: похоже на номер, но может быть началом предложения или инициалами
+    /// («I. Общие положения» и «I. Ivanov»; «Раздел 1 Договора изложить…»). Из текста не вырезается;
+    /// решение принимает S1-16 по признакам абзаца (жирный, прописные, длина, стиль).
+    pub low_confidence: bool,
     /// Откуда номер.
     pub source: NumberSource,
     /// Что вырезано из текста: начало строки как есть (пробелы, слово, номер, знак, пробелы
@@ -142,6 +146,7 @@ pub fn parse_auto_label(
             insert_base_format: None,
             separator,
             label: None,
+            low_confidence: false,
             cyrillic_fixed: false,
             source: NumberSource::Auto,
             raw: String::new(),
@@ -161,6 +166,16 @@ struct Scan<'a> {
     s: &'a str,
     /// Первые `HEAD_CHARS + 1` символов с байтовыми смещениями.
     c: Vec<(usize, char)>,
+    /// Строка длиннее просматриваемого начала: `None` из `ch` — не обязательно её конец.
+    truncated: bool,
+}
+
+/// Итог проверки того, что стоит после номера.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Acc {
+    No,
+    High,
+    Low,
 }
 
 /// Знак после номера и индекс следующего за ним символа.
@@ -183,6 +198,8 @@ struct Tok {
     levels: usize,
     is_insert: bool,
     is_digits: bool,
+    /// Буквенный номер из одной буквы.
+    single: bool,
 }
 
 impl<'a> Scan<'a> {
@@ -190,6 +207,7 @@ impl<'a> Scan<'a> {
         Self {
             s,
             c: s.char_indices().take(HEAD_CHARS + 1).collect(),
+            truncated: s.chars().nth(HEAD_CHARS + 1).is_some(),
         }
     }
 
@@ -263,7 +281,19 @@ impl<'a> Scan<'a> {
         let ws_end = self.skip_ws(mark.after, MAX_TRAIL_WS);
         let ws_text = self.text(mark.after, ws_end);
         let next = self.ch(ws_end);
-        if !self.accepted(&tok, mark, word.is_some(), lenient, &ws_text, next) {
+        // Начало строки обрезано по `HEAD_CHARS`: конец строки неизвестен, номер не признаётся.
+        if next.is_none() && self.truncated {
+            return None;
+        }
+        let acc = self.accepted(
+            &tok,
+            mark,
+            word.is_some(),
+            lenient,
+            &ws_text,
+            (next, ws_end),
+        );
+        if acc == Acc::No {
             return None;
         }
         let separator = if ws_text.is_empty() {
@@ -285,6 +315,7 @@ impl<'a> Scan<'a> {
                 separator,
                 label: Some(tok.label),
                 cyrillic_fixed: tok.fixed,
+                low_confidence: acc == Acc::Low,
                 source: NumberSource::Manual,
                 raw: self.s.get(..end).unwrap_or("").to_owned(),
                 run_props: None,
@@ -293,8 +324,7 @@ impl<'a> Scan<'a> {
         ))
     }
 
-    /// Правила 5–6 и 4 из описания модуля: допустимо ли то, что стоит после номера.
-    #[allow(clippy::too_many_arguments)]
+    /// Правила 4–6 и инициалы из описания модуля: допустимо ли то, что стоит после номера.
     fn accepted(
         &self,
         tok: &Tok,
@@ -302,35 +332,73 @@ impl<'a> Scan<'a> {
         word: bool,
         lenient: bool,
         ws: &str,
-        next: Option<char>,
-    ) -> bool {
+        (next, ws_end): (Option<char>, usize),
+    ) -> Acc {
         let at_end = next.is_none();
+        let tab = ws.contains('\t');
+        let upper_next = next.is_some_and(|c| c.is_uppercase());
         if mark.suffix != NumberSuffix::None {
             if word && mark.suffix == NumberSuffix::Paren {
-                return false;
+                return Acc::No;
             }
             // Знак — и дальше: конец, пробел, перевод строки или «прописная»/ёлочка вплотную.
-            return match next {
+            let ok = match next {
                 None | Some('\n') => true,
                 Some(_) if !ws.is_empty() => true,
                 Some(c) => c.is_uppercase() || c == '«',
             };
+            if !ok {
+                return Acc::No;
+            }
+            // Одиночная римская буква с точкой — возможно, инициал («Х. Харитонов»).
+            if !word && !lenient && tok.single && tok.format == NumberFormat::RomanUpper {
+                if tok.fixed {
+                    // Кириллическая «Х.»/«І.»: только перед табуляцией.
+                    return if tab { Acc::High } else { Acc::No };
+                }
+                if mark.suffix == NumberSuffix::Dot && !tab && upper_next {
+                    return match self.ch(ws_end + 1) {
+                        // «Х.Х. Фамилия» — инициалы.
+                        Some('.') => Acc::No,
+                        // Слово с прописной и продолжением: имя или заголовок — решает S1-16.
+                        Some(c) if c.is_lowercase() => Acc::Low,
+                        _ => Acc::High,
+                    };
+                }
+            }
+            return Acc::High;
         }
         // Без знака после номера.
         if lenient {
-            return true;
+            return Acc::High;
         }
         if word {
-            return at_end || ws.contains('\t') || next == Some('\n');
+            if at_end || tab || next == Some('\n') {
+                return Acc::High;
+            }
+            if ws.is_empty() || !upper_next {
+                return Acc::No;
+            }
+            // «Глава I Общие положения» — заголовок; «Глава 1 Общие…» и «Раздел 1 Договора
+            // изложить…» неотличимы по строке — кандидат с пониженным доверием.
+            return if tok.format == NumberFormat::RomanUpper {
+                Acc::High
+            } else {
+                Acc::Low
+            };
         }
         let follower = next.is_some_and(|c| c.is_uppercase() || c == '«');
         if tok.is_digits && tok.levels == 1 && !tok.is_insert {
-            return ws.contains('\t') && follower;
+            return if tab && follower { Acc::High } else { Acc::No };
         }
         if !(tok.is_digits || tok.is_insert) {
-            return false;
+            return Acc::No;
         }
-        at_end || (!ws.is_empty() && follower)
+        if at_end || (!ws.is_empty() && follower) {
+            Acc::High
+        } else {
+            Acc::No
+        }
     }
 
     /// Номер (без слова) с позиции `i` и знак после него.
@@ -440,6 +508,7 @@ impl<'a> Scan<'a> {
                 levels,
                 is_insert: true,
                 is_digits: true,
+                single: false,
             };
             return Some((tok, mark));
         }
@@ -462,6 +531,7 @@ impl<'a> Scan<'a> {
             levels,
             is_insert: false,
             is_digits: true,
+            single: false,
         };
         Some((tok, mark))
     }
@@ -496,6 +566,7 @@ impl<'a> Scan<'a> {
                 levels: 1,
                 is_insert: false,
                 is_digits: false,
+                single: letters.chars().count() == 1,
             },
             Some(n) => Tok {
                 format: NumberFormat::Insert,
@@ -514,6 +585,7 @@ impl<'a> Scan<'a> {
                 levels: 1,
                 is_insert: true,
                 is_digits: false,
+                single: letters.chars().count() == 1,
             },
         };
         Some((tok, mark))
@@ -522,7 +594,7 @@ impl<'a> Scan<'a> {
 
 /// Пробел внутри строки (не перевод строки): обычный, неразрывный, узкий, табуляция.
 fn is_ws(c: char) -> bool {
-    c != '\n' && c.is_whitespace()
+    c != '\n' && (c.is_whitespace() || matches!(c, '\u{feff}' | '\u{200b}' | '\u{2060}'))
 }
 
 /// Кириллическая «двойка» латинской римской цифры.
@@ -549,11 +621,11 @@ fn roman_upper(t: &str) -> Option<(u32, bool)> {
     for c in t.chars() {
         count += 1;
         let l = match roman_lookalike(c) {
-            Some(l) if c.is_uppercase() => {
+            Some(l) => {
                 fixed = true;
                 l
             }
-            _ => c,
+            None => c,
         };
         if !"IVXLCDM".contains(l) {
             return None;

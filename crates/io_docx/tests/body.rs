@@ -571,5 +571,27 @@ fn outline_level_direct() {
             SourceBlock::Table(_) => None,
         })
         .collect();
-    assert_eq!(levels, vec![Some(0), Some(2), None, None]);
+    assert_eq!(levels, vec![Some(0), Some(2), Some(9), None]);
+}
+
+/// S1-15: `outlineLvl` стиля наследуется по `basedOn`; прямое значение перекрывает стиль.
+#[test]
+fn outline_level_from_style() {
+    let styles = r#"<w:style w:type="paragraph" w:default="1" w:styleId="a"><w:name w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="H1"><w:name w:val="H1"/><w:basedOn w:val="a"/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="H1b"><w:name w:val="H1b"/><w:basedOn w:val="H1"/></w:style>"#;
+    let body = r#"<w:p><w:pPr><w:pStyle w:val="H1b"/></w:pPr><w:r><w:t>а</w:t></w:r></w:p>
+<w:p><w:pPr><w:pStyle w:val="H1b"/><w:outlineLvl w:val="9"/></w:pPr><w:r><w:t>б</w:t></w:r></w:p>
+<w:p><w:r><w:t>в</w:t></w:r></w:p>"#;
+    let i = import(&Docx::new(body).styles(styles));
+    let levels: Vec<Option<u8>> = i
+        .source
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            SourceBlock::Paragraph(p) => Some(p.outline_level),
+            SourceBlock::Table(_) => None,
+        })
+        .collect();
+    assert_eq!(levels, vec![Some(0), Some(9), None]);
 }

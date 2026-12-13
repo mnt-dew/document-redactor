@@ -95,12 +95,44 @@ proptest! {
         let s = format!("{num}{sep}{tail}");
         match split_number(&s) {
             Some(sp) => {
+                // Одиночные I, V, X с точкой и словом с прописной дальше — кандидат с пониженным доверием.
+                prop_assert!(!sp.number.low_confidence || (kind == 4 && matches!(r, 1 | 5 | 10)));
                 prop_assert_eq!(sp.number.format, expect_format);
                 prop_assert_eq!(sp.number.label.as_ref(), Some(&expect_label));
                 prop_assert_eq!(sp.rest, tail.as_str());
                 prop_assert_eq!(format!("{}{}", sp.number.raw, sp.rest), s);
             }
             None => prop_assert!(single_excluded, "номер не разобран: {s:?}"),
+        }
+    }
+}
+
+proptest! {
+    /// Даты, суммы, «n (прописью) дней» и инициалы с фамилией — не номера.
+    #[test]
+    fn false_numbers_are_never_numbers(
+        d in 1u32..=31,
+        m in 1u32..=12,
+        y in 1000u32..=2999,
+        n in 1u32..=999_999,
+        words in "[а-я]{3,12}",
+        initial in "[АБВГДЕЖЗКЛНОПРТУФЦЧШЩЭЮЯ]",
+        surname in "[А-Я][а-я]{2,12}",
+        pad in prop_oneof![Just(""), Just("0")],
+    ) {
+        let cases = [
+            format!("{pad}{d}.{pad}{m}.{y} г."),
+            format!("{d}.{m}.{y}"),
+            format!("{d}.{m}.{y}. Договор"),
+            format!("{n} руб."),
+            format!("{n} ({words}) дней"),
+            format!("{d}.{m} млн руб."),
+            format!("{initial}. {surname}"),
+            format!("{initial}.{surname}"),
+            format!("{initial}. {initial}. {surname}"),
+        ];
+        for s in &cases {
+            prop_assert!(split_number(s).is_none(), "{s:?}");
         }
     }
 }

@@ -17,6 +17,8 @@ const SUPERSCRIPT: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '
 pub struct SplitParagraph {
     /// Номер, если он есть.
     pub number: Option<ParsedNumber>,
+    /// Кандидат с пониженным доверием ([`ParsedNumber::low_confidence`]): из текста не вырезан.
+    pub candidate: Option<ParsedNumber>,
     /// Вырезанное начало (номер, слово, пробелы, табуляция) с исходным оформлением; пусто без номера.
     pub removed: Vec<Inline>,
     /// Остальное содержимое; без номера — всё содержимое.
@@ -70,9 +72,11 @@ fn head_view(content: &[Inline]) -> String {
 /// Отделяет номер, набранный вручную, от начала содержимого абзаца.
 pub fn split_paragraph(content: &[Inline]) -> SplitParagraph {
     let view = head_view(content);
-    let Some(sp) = split_number(&view) else {
+    let found = split_number(&view);
+    let Some(sp) = found.filter(|s| !s.number.low_confidence) else {
         return SplitParagraph {
             number: None,
+            candidate: split_number(&view).map(|s| s.number),
             removed: Vec::new(),
             rest: content.to_vec(),
         };
@@ -126,6 +130,7 @@ pub fn split_paragraph(content: &[Inline]) -> SplitParagraph {
     canonicalize(&mut rest);
     SplitParagraph {
         number: Some(number),
+        candidate: None,
         removed,
         rest,
     }

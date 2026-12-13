@@ -1356,8 +1356,31 @@ impl<'a, 'w, 'p> Importer<'a, 'w, 'p> {
             id_hint: last.map(|b| b.id),
             kind_hint: last.and_then(|b| b.kind).or(style_kind),
             bookmarks,
-            outline_level: ppr.outline_level,
+            outline_level: ppr
+                .outline_level
+                .or_else(|| eff_style.as_ref().and_then(|s| self.style_outline(s))),
         }
+    }
+
+    /// `outlineLvl` стиля: ближайший стиль цепочки `basedOn`, где он задан (S1-15).
+    fn style_outline(&self, sid: &StyleId) -> Option<u8> {
+        let styles = self.env.styles;
+        let mut seen: BTreeSet<&StyleId> = BTreeSet::new();
+        let mut cur = Some(sid);
+        while let Some(id) = cur {
+            if !seen.insert(id) || seen.len() > MAX_BASED_ON {
+                break;
+            }
+            if let Some(o) = styles.style_outline.get(id) {
+                return Some(*o);
+            }
+            cur = styles
+                .profile
+                .styles
+                .get(id)
+                .and_then(|s| s.based_on.as_ref());
+        }
+        None
     }
 
     /// `numPr` стиля с учётом `basedOn` (поле за полем: ближайший стиль цепочки со значением).

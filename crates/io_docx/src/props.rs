@@ -293,7 +293,7 @@ pub struct ParsedPPr {
     pub style: Option<String>,
     /// `w:numPr`, если есть.
     pub num: Option<NumRef>,
-    /// `w:outlineLvl` (прямое): уровень структуры 0..=8; 9 («основной текст») — `None` (S1-15).
+    /// `w:outlineLvl`: уровень структуры 0..=8; 9 — «основной текст» (S1-15); `None` — не задан.
     pub outline_level: Option<u8>,
     /// `w:sectPr` в `w:pPr`: абзац — последний в разделе.
     pub section: Option<ParsedSect>,
@@ -483,7 +483,7 @@ fn ppr_child(e: &Element, out: &mut ParsedPPr) {
     } else if e.is(W_NS, "outlineLvl") {
         out.outline_level = int(val(e), c)
             .and_then(|v| u8::try_from(v).ok())
-            .filter(|v| *v <= 8);
+            .filter(|v| *v <= 9);
     } else if e.is(W_NS, "jc") {
         // ECMA-376 17.18.44: left/start, right/end, center, both/distribute и др. (по ширине).
         p.align = match val(e) {

@@ -249,3 +249,76 @@ fn features_use_profile_for_bold_and_alignment() {
     assert_eq!(b.features.align, Some(TextAlign::Justify));
     assert!(b.features.first_line.is_some());
 }
+
+fn auto(label: &str) -> Option<AutoNumber> {
+    Some(AutoNumber {
+        label: label.to_owned(),
+        num_id: 1,
+        ilvl: 0,
+        suff: NumberSeparator::Space,
+        run_props: None,
+    })
+}
+
+#[test]
+fn empty_auto_label_is_no_auto_number() {
+    // `numFmt=none` или пустой `lvlText`: автономера нет, номер берётся из текста, без находки.
+    for label in ["", "  ", "\t"] {
+        let mut p = para(0, vec![text("2.1. Цена")]);
+        p.auto_number = auto(label);
+        let (a, f) = analyze_paragraph(&p, false, None);
+        assert!(f.is_empty(), "{label:?}");
+        let n = a.number.expect("номер из текста");
+        assert_eq!(n.source, NumberSource::Manual);
+        assert_eq!(n.text, "2.1");
+        assert_eq!(a.text, vec![text("Цена")]);
+        assert!(a.manual_candidate.is_none());
+    }
+}
+
+#[test]
+fn weak_candidate_is_not_cut() {
+    let p = para(0, vec![text("Глава 1 Общие положения")]);
+    let (a, f) = analyze_paragraph(&p, false, None);
+    assert!(a.number.is_none() && f.is_empty());
+    assert_eq!(a.text, p.content);
+    let c = a.weak_candidate.expect("кандидат");
+    assert!(c.low_confidence);
+    assert_eq!(c.word, Some(rdk_model::NumberWord::Glava));
+    let (b, _) = analyze_paragraph(&para(1, vec![text("I. Ivanov")]), false, None);
+    assert!(b.number.is_none() && b.weak_candidate.is_some());
+}
+
+#[test]
+fn lowercase_after_number_is_a_feature() {
+    let (a, _) = analyze_paragraph(
+        &para(0, vec![text("12.1. настоящего договора")]),
+        false,
+        None,
+    );
+    assert!(a.number.is_some());
+    assert!(a.features.starts_lowercase);
+}
+
+#[test]
+fn letter_series_sees_inserts_and_uppercase() {
+    // «ы¹)» — вставка с основой «ы»: признак Word.
+    let r = analyze(&doc(&["щ) один", "э) два", "ы¹) вставка"]), None);
+    assert_eq!(r.rules.russian_alphabet, RussianAlphabet::Word);
+    assert!(
+        r.findings
+            .iter()
+            .any(|f| f.code == FindingCode::LetterSeriesMixed)
+    );
+    // Прописные «Щ) Э)» — тоже ряд без «ы»; вставка «щ¹)» его не ломает.
+    let r = analyze(&doc(&["Щ) один", "Щ¹) вставка", "Э) два"]), None);
+    assert_eq!(r.rules.russian_alphabet, RussianAlphabet::WithoutYeru);
+    assert!(r.findings.is_empty());
+}
+
+#[test]
+fn invisible_chars_before_number_are_skipped() {
+    let sp = split_paragraph(&[text("\u{feff}1.1. Текст")]);
+    assert_eq!(sp.number.expect("номер").text, "1.1");
+    assert_eq!(sp.rest, vec![text("Текст")]);
+}

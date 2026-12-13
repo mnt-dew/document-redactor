@@ -7,7 +7,7 @@
 
 use rdk_model::numbering::{self, LetterRulesGuess};
 use rdk_model::{
-    Inline, NumberFormat, NumberSuffix, NumberingRules, SourceBlock, SourceDocument,
+    Inline, NumberFormat, NumberSource, NumberSuffix, NumberingRules, SourceBlock, SourceDocument,
     SourceParagraph, StyleProfile,
 };
 
@@ -51,6 +51,9 @@ pub struct AnalyzedParagraph {
     /// Номер, набранный вручную, у абзаца с автономером (`mixedNumbering`): из текста не
     /// вырезан, решение — за S1-16/17.
     pub manual_candidate: Option<ParsedNumber>,
+    /// Похоже на номер, но с пониженным доверием (`ParsedNumber::low_confidence`): из текста не
+    /// вырезан, решает S1-16 по признакам.
+    pub weak_candidate: Option<ParsedNumber>,
     pub features: ParagraphFeatures,
 }
 
@@ -94,7 +97,12 @@ pub fn analyze_paragraph(
 ) -> (AnalyzedParagraph, Vec<Finding>) {
     let mut findings = Vec::new();
     let split = split_paragraph(&p.content);
-    let (number, removed, text, manual_candidate) = match (&p.auto_number, split.number) {
+    // Пустая метка (`numFmt=none`, пустой `lvlText`) — автономера нет: номер из текста.
+    let auto = p
+        .auto_number
+        .as_ref()
+        .filter(|a| !a.label.trim().is_empty());
+    let (number, removed, text, manual_candidate) = match (auto, split.number) {
         (Some(a), manual) => {
             let n = parse_auto_label(&a.label, a.suff, a.run_props.clone());
             if manual.is_some() {
@@ -123,6 +131,7 @@ pub fn analyze_paragraph(
             removed,
             text,
             manual_candidate,
+            weak_candidate: split.candidate,
             features,
         },
         findings,
@@ -154,28 +163,52 @@ fn walk(
     }
 }
 
-/// Ряд букв по ручным номерам вида «а)», «б)»: списки — подряд идущие буквенные номера;
-/// список прерывает любой другой номер (автономер, цифровой, римский) и возврат к «а».
+/// Буква русского ряда у ручного номера: «а)», «А)» и основа вставки «в¹)»; прочее — `None`.
+/// Второй элемент — прописная ли буква.
+fn series_letter(n: &ParsedNumber) -> Option<(&str, bool)> {
+    if n.source != NumberSource::Manual {
+        return None;
+    }
+    let upper = |f| match f {
+        NumberFormat::RussianLower => Some(false),
+        NumberFormat::RussianUpper => Some(true),
+        _ => None,
+    };
+    match n.format {
+        NumberFormat::Insert => {
+            let up = upper(n.insert_base_format?)?;
+            Some((n.text.split('(').next()?, up))
+        }
+        f if n.suffix == NumberSuffix::Paren => Some((n.text.as_str(), upper(f)?)),
+        _ => None,
+    }
+}
+
+/// Ряд букв по ручным номерам вида «а)», «б)», «в¹)»: списки — подряд идущие буквенные номера;
+/// список прерывает любой другой номер (автономер, цифровой, римский), смена регистра и
+/// возврат к «а». Вставка добавляет букву основы (признак «ы» или «щ, э» виден и в ней).
 fn infer_rules(paras: &[AnalyzedParagraph]) -> LetterRulesGuess {
     let mut lists: Vec<Vec<&str>> = Vec::new();
     let mut cur: Vec<&str> = Vec::new();
+    let mut cur_upper = false;
     for p in paras.iter().filter(|p| !p.in_table) {
         let Some(n) = p.number.as_ref() else {
             continue;
         };
-        let letter = n.source == rdk_model::NumberSource::Manual
-            && n.format == NumberFormat::RussianLower
-            && n.suffix == NumberSuffix::Paren;
-        if !letter {
+        let Some((letter, up)) = series_letter(n) else {
             if !cur.is_empty() {
                 lists.push(std::mem::take(&mut cur));
             }
             continue;
-        }
-        if n.text.chars().count() == 1 && n.text == "а" && !cur.is_empty() {
+        };
+        let is_insert = n.format == NumberFormat::Insert;
+        if !cur.is_empty() && (up != cur_upper || (!is_insert && letter.to_lowercase() == "а")) {
             lists.push(std::mem::take(&mut cur));
         }
-        cur.push(n.text.as_str());
+        cur_upper = up;
+        if cur.last() != Some(&letter) {
+            cur.push(letter);
+        }
     }
     if !cur.is_empty() {
         lists.push(cur);

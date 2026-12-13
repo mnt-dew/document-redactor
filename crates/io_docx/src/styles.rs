@@ -111,6 +111,8 @@ pub struct ImportedStyles {
     pub default_character: Option<StyleId>,
     /// `w:numPr` стилей абзаца (нумерация через стиль, ADR-0008).
     pub style_num: BTreeMap<StyleId, NumRef>,
+    /// `w:outlineLvl` стилей абзаца (0..=9; 9 — «основной текст»), только заданные в самом стиле (S1-15).
+    pub style_outline: BTreeMap<StyleId, u8>,
     /// Стили нумерации по нормализованному `styleId`.
     pub numbering_styles: BTreeMap<String, NumberingStyle>,
     /// Предупреждения.
@@ -132,6 +134,7 @@ impl Default for ImportedStyles {
             default_paragraph: None,
             default_character: None,
             style_num: BTreeMap::new(),
+            style_outline: BTreeMap::new(),
             numbering_styles: BTreeMap::new(),
             warnings: Vec::new(),
         }
@@ -179,6 +182,7 @@ struct Raw {
     default: bool,
     based_on: Option<String>,
     num: Option<NumRef>,
+    outline: Option<u8>,
     paragraph: ParagraphProps,
     run: RunProps,
 }
@@ -317,6 +321,7 @@ fn read_style(
     let mut aliases = Vec::new();
     let mut based_on = None;
     let mut num = None;
+    let mut outline = None;
     let mut paragraph = ParagraphProps::default();
     let mut run = RunProps::default();
     loop {
@@ -347,6 +352,7 @@ fn read_style(
                     let p = read_ppr(r)?;
                     cnt.props.add(&p.report);
                     num = p.num;
+                    outline = p.outline_level;
                     paragraph = p.props;
                 } else if e.is(W_NS, "rPr") {
                     let p = read_rpr(r, theme)?;
@@ -381,6 +387,7 @@ fn read_style(
         default,
         based_on,
         num,
+        outline,
         paragraph,
         run,
     }))
@@ -461,6 +468,9 @@ fn build(raws: Vec<Raw>, out: &mut ImportedStyles, cnt: &mut Counters) {
         }
         if let Some(n) = raw.num {
             out.style_num.insert(id.clone(), n);
+        }
+        if let Some(o) = raw.outline {
+            out.style_outline.insert(id.clone(), o);
         }
         out.profile.styles.insert(
             id.clone(),
