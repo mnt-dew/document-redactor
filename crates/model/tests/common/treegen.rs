@@ -317,3 +317,161 @@ pub fn gen_doc_with_asset(seed: &[u8], asset: AssetId) -> Document {
     }
     d
 }
+
+/// Поток выборов из байтов (исчерпанный даёт нули).
+struct Pick<'a> {
+    s: &'a [u8],
+    i: usize,
+}
+
+impl Pick<'_> {
+    fn n(&mut self, max: u8) -> u8 {
+        let v = self.s.get(self.i).copied().unwrap_or(0);
+        self.i += 1;
+        v % (max + 1)
+    }
+
+    fn flag(&mut self) -> bool {
+        self.n(1) == 1
+    }
+
+    fn opt(&mut self, pool: &[&str]) -> Option<String> {
+        self.flag().then(|| self.word(pool))
+    }
+
+    fn word(&mut self, pool: &[&str]) -> String {
+        pool[usize::from(self.n(u8::try_from(pool.len() - 1).unwrap()))].to_owned()
+    }
+
+    fn date(&mut self) -> String {
+        format!(
+            "{:04}-{:02}-{:02}",
+            1990 + u32::from(self.n(60)),
+            1 + u32::from(self.n(11)),
+            1 + u32::from(self.n(27))
+        )
+    }
+
+    fn doc_ref(&mut self) -> rdk_model::DocRef {
+        let id = self.word(&["doc-1", "a_b", "11111111-2222-4333-8444-555555555555", "x"]);
+        rdk_model::DocRef {
+            doc_id: id,
+            label: self.word(&["ДС № 1", "Приказ № 5 от 01.02.2026", "ёж"]),
+        }
+    }
+}
+
+const WORDS: &[&str] = &[
+    "Продавец",
+    "ООО «Ромашка»",
+    "г. Москва",
+    "7701234567",
+    "ё",
+    "\u{103}",
+];
+
+/// Корректная карточка со случайными необязательными полями (стороны, связи, даты, теги).
+pub fn gen_card(seed: &[u8]) -> rdk_model::DocumentCard {
+    use rdk_model::{DocKind, DocStatus, DocumentCard, PartyExtract, PartyKind};
+    let mut p = Pick { s: seed, i: 0 };
+    let kinds = [
+        DocKind::Dogovor,
+        DocKind::DopSoglashenie,
+        DocKind::Prikaz,
+        DocKind::Other,
+    ];
+    let mut c = DocumentCard::new(kinds[usize::from(p.n(3))], p.word(WORDS));
+    c.number = p.opt(&["1", "12/А", "№ 5"]);
+    c.date = p.flag().then(|| p.date());
+    c.place = p.opt(WORDS);
+    c.status = [DocStatus::Draft, DocStatus::Signed, DocStatus::Repealed][usize::from(p.n(2))];
+    c.in_force_from = p.flag().then(|| p.date());
+    c.valid_until = p.flag().then(|| p.date());
+    c.responsible = p.opt(WORDS);
+    for _ in 0..p.n(3) {
+        c.tags.push(p.word(WORDS));
+    }
+    for _ in 0..p.n(2) {
+        let kind = [
+            PartyKind::Person,
+            PartyKind::Organization,
+            PartyKind::Unknown,
+        ][usize::from(p.n(2))];
+        c.parties.push(PartyExtract {
+            role: p.opt(WORDS),
+            kind,
+            name: p.opt(WORDS),
+            representative: p.opt(WORDS),
+            basis: p.opt(WORDS),
+            id_document: p.opt(WORDS),
+            ogrn: p.opt(WORDS),
+            inn: p.opt(WORDS),
+            kpp: p.opt(WORDS),
+            address: p.opt(WORDS),
+            sources: Vec::new(),
+        });
+    }
+    for _ in 0..p.n(2) {
+        let r = p.doc_ref();
+        c.links.amends.push(r);
+    }
+    for _ in 0..p.n(2) {
+        let r = p.doc_ref();
+        c.links.amended_by.push(r);
+    }
+    for _ in 0..p.n(2) {
+        let r = p.doc_ref();
+        c.links.refers_to.push(r);
+    }
+    c
+}
+
+/// Корректный профиль: ГОСТ по умолчанию плюс случайные стили (`based_on` — только на
+/// ранее созданный стиль того же вида, поэтому без циклов), цвета `RRGGBB`.
+pub fn gen_profile(seed: &[u8]) -> rdk_model::StyleProfile {
+    use rdk_model::{Style, StyleId, StyleKind, StyleProfile};
+    let mut p = Pick { s: seed, i: 0 };
+    let mut prof = StyleProfile::gost_default();
+    let colors = ["000000", "FF0000", "1F2A3B", "ABCDEF"];
+    prof.run_defaults.color = p.opt(&colors);
+    let mut made: Vec<(StyleId, StyleKind)> = Vec::new();
+    for i in 0..p.n(6) {
+        let kind = if p.flag() {
+            StyleKind::Paragraph
+        } else {
+            StyleKind::Character
+        };
+        let same: Vec<&StyleId> = made
+            .iter()
+            .filter(|(_, k)| *k == kind)
+            .map(|(i, _)| i)
+            .collect();
+        let based_on = if p.flag() && !same.is_empty() {
+            Some(same[usize::from(p.n(u8::try_from(same.len() - 1).unwrap()))].clone())
+        } else if kind == StyleKind::Paragraph && p.flag() {
+            Some(StyleId::new("normal"))
+        } else {
+            None
+        };
+        let mut s = Style {
+            name: format!("Стиль {i}"),
+            kind,
+            based_on,
+            paragraph: ParagraphProps::default(),
+            run: RunProps {
+                bold: p.flag().then_some(true),
+                color: p.opt(&colors),
+                size: p.flag().then(|| 20 + u16::from(p.n(20))),
+                ..RunProps::default()
+            },
+        };
+        if kind == StyleKind::Paragraph && p.flag() {
+            s.paragraph.first_line = Some(mm(i32::from(p.n(20))));
+            s.paragraph.keep_next = Some(true);
+        }
+        let id = StyleId::new(format!("st{i}"));
+        made.push((id.clone(), kind));
+        prof.styles.insert(id, s);
+    }
+    prof
+}

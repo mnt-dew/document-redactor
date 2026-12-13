@@ -5,7 +5,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use common::treegen::gen_doc_with_asset;
+use common::treegen::{gen_card, gen_doc_with_asset, gen_profile};
 use common::{B, bold, sections_from_first_leaf};
 use proptest::prelude::*;
 use rdk_model::container::{self, Limits, Method, RDK_MIMETYPE, SafeZip, WriteEntry};
@@ -274,11 +274,17 @@ fn read_rejects_bad_asset_name() {
 }
 
 #[test]
-fn unreferenced_asset_is_dropped_with_warning() {
+fn unreferenced_asset_is_dropped_on_write_and_on_read() {
+    // Запись не пишет вложения без ссылок.
     let mut f = small_contract();
     f.assets.insert(png_id(), Asset::new(PNG.to_vec()));
     let bytes = rdk::write(&f).unwrap();
-    let r = rdk::read(&bytes, &limits()).unwrap();
+    assert_eq!(bytes, rdk::write(&small_contract()).unwrap());
+    assert!(rdk::read(&bytes, &limits()).unwrap().warnings.is_empty());
+    // Чужой файл с лишним вложением: при чтении отбрасывается с предупреждением.
+    let mut p = parts(&bytes);
+    p.push((format!("assets/{}", png_id()), PNG.to_vec()));
+    let r = rdk::read(&pack(&p), &limits()).unwrap();
     assert!(r.file.assets.is_empty());
     assert_eq!(r.warnings, vec![RdkWarning::AssetUnreferenced(png_id())]);
 }
@@ -644,15 +650,17 @@ fn migrated_data_is_still_strict_and_validated() {
 
 // ---------- свойства ----------
 
-fn gen_file(seed: &[u8]) -> RdkFile {
+fn gen_file(seed: &[u8], card_seed: &[u8], profile_seed: &[u8]) -> RdkFile {
     let id = png_id();
     let document = gen_doc_with_asset(seed, id.clone());
     let mut f = RdkFile {
         document,
-        card: DocumentCard::new(DocKind::Other, "Проверка"),
-        styles: StyleProfile::gost_default(),
+        card: gen_card(card_seed),
+        styles: gen_profile(profile_seed),
         assets: BTreeMap::new(),
     };
+    assert_eq!(f.card.validate(), Ok(()));
+    assert_eq!(f.styles.validate(), Ok(()));
     if f.referenced_assets().contains(&id) {
         f.assets.insert(id, Asset::new(PNG.to_vec()));
     }
@@ -663,14 +671,23 @@ proptest! {
     #![proptest_config(ProptestConfig { cases: 256, ..ProptestConfig::default() })]
 
     #[test]
-    fn read_write_roundtrip(seed in proptest::collection::vec(any::<u8>(), 0..400)) {
-        let f = gen_file(&seed);
+    fn read_write_roundtrip(
+        seed in proptest::collection::vec(any::<u8>(), 0..400),
+        card_seed in proptest::collection::vec(any::<u8>(), 0..64),
+        profile_seed in proptest::collection::vec(any::<u8>(), 0..64),
+    ) {
+        let f = gen_file(&seed, &card_seed, &profile_seed);
         let bytes = rdk::write(&f).unwrap();
         let r = rdk::read(&bytes, &limits()).unwrap();
         prop_assert!(r.warnings.is_empty());
         prop_assert_eq!(&r.file, &f);
         // Побайтовый детерминизм.
         prop_assert_eq!(rdk::write(&r.file).unwrap(), bytes.clone());
+        // Вложение без ссылок запись нормализует: байты те же.
+        let mut extra = f.clone();
+        let other = asset_id_for(b"other", "bin").unwrap();
+        extra.assets.insert(other, Asset::new(b"other".to_vec()));
+        prop_assert_eq!(rdk::write(&extra).unwrap(), bytes.clone());
         prop_assert_eq!(rdk::write(&f).unwrap(), bytes);
     }
 }

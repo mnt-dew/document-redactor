@@ -135,7 +135,7 @@ pub enum Rule {
     CharStyleHasParagraphProps,
     /// `formatVersion` части не равен текущей версии формата.
     FormatVersionInvalid,
-    /// Идентификатор документа в `DocRef` не вида `[A-Za-z0-9_-]{1,64}`.
+    /// Идентификатор документа в `DocRef` не вида `[a-z0-9_-]{1,64}` без зарезервированных имён Windows.
     DocRefInvalid,
     /// Код поля (`instruction`) у поля не вида `other`.
     FieldInstructionMismatch,
@@ -799,13 +799,21 @@ pub(crate) fn asset_id_valid(a: &AssetId) -> bool {
             .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
 }
 
-/// Идентификатор документа в `DocRef`: `[A-Za-z0-9_-]{1,64}`. Он станет именем каталога
-/// `refs/<docId>/` хранилища (ТЗ 5.5), поэтому в нём нет разделителей путей и точек.
+/// Идентификатор документа в `DocRef`: `[a-z0-9_-]{1,64}`. Он станет именем каталога
+/// `refs/<docId>/` хранилища (ТЗ 5.5): только строчные буквы (на Windows регистр в именах не
+/// различается), без разделителей путей и точек, без зарезервированных имён устройств Windows
+/// (`con`, `prn`, `aux`, `nul`, `com0`–`com9`, `lpt0`–`lpt9`).
 fn doc_id_valid(id: &str) -> bool {
+    let reserved = matches!(id, "con" | "prn" | "aux" | "nul")
+        || ["com", "lpt"].iter().any(|p| {
+            id.strip_prefix(p)
+                .is_some_and(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit())
+        });
     (1..=64).contains(&id.len())
+        && !reserved
         && id
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase() || b == b'_' || b == b'-')
 }
 
 /// Цвет `RRGGBB` (заглавные шестнадцатеричные цифры).
@@ -903,6 +911,33 @@ impl StyleProfile {
         }
         v.para_props(None, &self.paragraph_defaults);
         v.run_props(None, &self.run_defaults);
+        // Стили, чья цепочка `based_on` приходит в цикл: каждый стиль обходится один раз
+        // (состояние «в пути» / «проверен»), поэтому время линейно по числу стилей.
+        let mut cyclic: BTreeMap<&crate::ids::StyleId, bool> = BTreeMap::new();
+        for start in self.styles.keys() {
+            if cyclic.contains_key(start) {
+                continue;
+            }
+            let mut path: Vec<&crate::ids::StyleId> = Vec::new();
+            let mut on_path: BTreeSet<&crate::ids::StyleId> = BTreeSet::new();
+            let mut cur = Some(start);
+            let mut bad = false;
+            while let Some(c) = cur {
+                if let Some(&b) = cyclic.get(c) {
+                    bad = b;
+                    break;
+                }
+                if !on_path.insert(c) {
+                    bad = true;
+                    break;
+                }
+                path.push(c);
+                cur = self.styles.get(c).and_then(|x| x.based_on.as_ref());
+            }
+            for p in path {
+                cyclic.insert(p, bad);
+            }
+        }
         for (id, s) in &self.styles {
             v.text(None, id.as_str());
             v.text(None, &s.name);
@@ -916,16 +951,8 @@ impl StyleProfile {
                     Some(base) if base.kind == s.kind => {}
                     _ => v.push(Rule::BasedOnInvalid, None),
                 }
-                // Цикл: цепочка от стиля возвращается к нему же (или не кончается).
-                let mut cur = Some(b);
-                let mut steps = 0usize;
-                while let Some(c) = cur {
-                    if c == id || steps > self.styles.len() {
-                        v.push(Rule::BasedOnInvalid, None);
-                        break;
-                    }
-                    steps += 1;
-                    cur = self.styles.get(c).and_then(|x| x.based_on.as_ref());
+                if cyclic.get(id).copied().unwrap_or(false) {
+                    v.push(Rule::BasedOnInvalid, None);
                 }
             }
         }

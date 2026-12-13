@@ -17,8 +17,9 @@ fn canonical<T: Serialize>(v: &T) -> Result<Vec<u8>, RdkError> {
 
 /// Пишет `.rdk` в память с лимитами по умолчанию (`Limits::default()`).
 ///
-/// Вложения записываются все, что переданы (в том числе без ссылок из документа: при чтении
-/// они будут отброшены с предупреждением).
+/// Вложения без ссылок из документа не записываются (как и при чтении они отбрасываются):
+/// так запись канонична, а `read(write(x)) == x` для любого `x`, у которого нет вложений без
+/// ссылок. Ссылки на отсутствующие вложения допустимы (при чтении — предупреждение).
 ///
 /// # Errors
 /// `InvalidModel` — модель не проходит `validate()`; `AssetMismatch` — имя вложения не
@@ -47,10 +48,14 @@ pub fn write_with(file: &RdkFile, limits: &Limits) -> Result<Vec<u8>, RdkError> 
     let document = canonical(&file.document)?;
     let meta = canonical(&file.card)?;
     let styles = canonical(&file.styles)?;
-    let asset_names: Vec<String> = file
+    // Только вложения, на которые ссылается документ; BTreeMap отсортирован по имени, поэтому
+    // порядок записей фиксирован.
+    let referenced = file.referenced_assets();
+    let kept: Vec<(String, &[u8])> = file
         .assets
-        .keys()
-        .map(|id| format!("{ASSETS_DIR}{}", id.as_str()))
+        .iter()
+        .filter(|(id, _)| referenced.contains(id))
+        .map(|(id, a)| (format!("{ASSETS_DIR}{}", id.as_str()), a.bytes.as_slice()))
         .collect();
 
     let mut entries = vec![
@@ -75,11 +80,10 @@ pub fn write_with(file: &RdkFile, limits: &Limits) -> Result<Vec<u8>, RdkError> 
             method: Method::Deflated,
         },
     ];
-    // BTreeMap уже отсортирован по имени: порядок вложений фиксирован.
-    for (name, asset) in asset_names.iter().zip(file.assets.values()) {
+    for (name, data) in &kept {
         entries.push(WriteEntry {
             name,
-            data: &asset.bytes,
+            data,
             method: Method::Deflated,
         });
     }

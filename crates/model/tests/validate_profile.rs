@@ -224,10 +224,26 @@ fn card_doc_refs() {
         label: "ДС № 1".to_owned(),
     };
     let mut c = card();
-    c.links.amends = vec![r("a1-B_2")];
+    c.links.amends = vec![r("a1-b_2")];
     c.links.amended_by = vec![r("11111111-2222-4333-8444-555555555555")];
     assert_eq!(c.validate(), Ok(()));
-    for bad in ["", "../x", "a/b", "a.b", "a b", "ё", &"x".repeat(65)] {
+    for bad in [
+        "",
+        "../x",
+        "A1",
+        "con",
+        "nul",
+        "aux",
+        "prn",
+        "com1",
+        "lpt9",
+        "com0",
+        "a/b",
+        "a.b",
+        "a b",
+        "ё",
+        &"x".repeat(65),
+    ] {
         let mut c = card();
         c.links.refers_to = vec![r(bad)];
         assert_eq!(rules(c.validate()), vec![Rule::DocRefInvalid], "{bad:?}");
@@ -361,5 +377,49 @@ fn style_references() {
     assert_eq!(
         rules(doc(vec![sec]).validate_styles(&with_char)),
         vec![Rule::StyleKindMismatch]
+    );
+}
+
+#[test]
+fn doc_id_similar_to_reserved_names_is_ok() {
+    for id in ["console", "com10", "com", "lpt", "nul1", "x-con"] {
+        let mut c = card();
+        c.links.refers_to = vec![DocRef {
+            doc_id: id.to_owned(),
+            label: "л".to_owned(),
+        }];
+        assert_eq!(c.validate(), Ok(()), "{id}");
+    }
+}
+
+#[test]
+fn based_on_check_is_linear() {
+    // Длинная цепочка и длинный цикл: проверка не квадратична (иначе враждебный styles.json
+    // подвесит открытие файла).
+    let n = 100_000usize;
+    let mut p = StyleProfile::gost_default();
+    for i in 0..n {
+        let base = if i + 1 < n {
+            format!("s{}", i + 1)
+        } else {
+            "normal".to_owned()
+        };
+        p.styles.insert(
+            StyleId::new(format!("s{i}")),
+            style(StyleKind::Paragraph, Some(&base)),
+        );
+    }
+    let t = std::time::Instant::now();
+    assert_eq!(p.validate(), Ok(()));
+    // Замыкаем цепочку в цикл.
+    p.styles.insert(
+        StyleId::new(format!("s{}", n - 1)),
+        style(StyleKind::Paragraph, Some("s0")),
+    );
+    assert_eq!(rules(p.validate()), vec![Rule::BasedOnInvalid]);
+    assert!(
+        t.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        t.elapsed()
     );
 }

@@ -668,6 +668,7 @@ documentClose(handle: string): Promise<void>
   | экспорт DOCX | ≤ 1 000 мс |
   
   Цифры — в `docs/research/docx-p1.md`.
+- Кандидат на оптимизацию (ревью S1-08): `rdk::read` разбирает `document.json` дважды — сначала только `formatVersion`, затем целиком. Если открытие `.rdk` не укладывается в 300 мс, объединить в один разбор (например, `serde_json::value::RawValue` или проверка версии по префиксу).
 
 ### Блок J. Завершение
 
