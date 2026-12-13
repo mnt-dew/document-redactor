@@ -12,7 +12,7 @@ use rdk_model::numbering::{
     parse_label, parse_number, parse_russian, rule_mismatches,
 };
 use rdk_model::{
-    CeKind, CeNumber, InsertStyle, LettersOverflow, NumberFormat, NumberingRules, RussianAlphabet,
+    CeNumber, InsertStyle, LettersOverflow, NumberFormat, NumberingRules, RussianAlphabet,
 };
 
 fn rules(a: RussianAlphabet, o: LettersOverflow) -> NumberingRules {
@@ -129,7 +129,9 @@ fn after_last_letter() {
 #[test]
 fn insert_base_follows_rules() {
     let w = without_yeru();
-    assert_eq!(parse_insert_any("ы(1)", w), Err(NumberError::Parse));
+    assert_eq!(parse_insert_any("ы(1)", w), Err(NumberError::NotInSeries));
+    assert_eq!(next_insert("ы", w), Err(NumberError::NotInSeries));
+    assert_eq!(parse_insert_any("ё(1)", w), Err(NumberError::Parse));
     assert_eq!(
         parse_insert_with(NumberFormat::RussianLower, "ы(1)", w),
         Err(NumberError::NotInSeries)
@@ -178,7 +180,34 @@ fn validate_independent_of_rules_but_mismatches_found() {
     assert_eq!(rule_mismatches(&d), vec![aa]);
     d.numbering = rules(RussianAlphabet::WithoutYeru, LettersOverflow::Digits);
     assert_eq!(rule_mismatches(&d), vec![y, aa]);
-    assert_eq!(CeKind::Subpoint, d.body[0].children[1].kind);
+}
+
+#[test]
+fn mismatch_for_insert_with_russian_base() {
+    let mut b = B::new();
+    let mut sub = b.subpoint("а", vec![]);
+    let mut n = number("а(1)");
+    n.text = "ы(1)".to_owned();
+    n.format = NumberFormat::Insert;
+    n.insert_base_format = Some(NumberFormat::RussianLower);
+    sub.number = Some(n);
+    let id = sub.id;
+    let mut pt = b.point("1.");
+    pt.children.push(sub);
+    let mut d = doc(vec![pt]);
+    assert_eq!(d.validate(), Ok(()));
+    assert!(rule_mismatches(&d).is_empty());
+    d.numbering = without_yeru();
+    assert_eq!(d.validate(), Ok(()));
+    assert_eq!(rule_mismatches(&d), vec![id]);
+}
+
+#[test]
+fn without_yeru_with_digits_overflows_after_last_letter() {
+    let r = rules(RussianAlphabet::WithoutYeru, LettersOverflow::Digits);
+    let f = NumberFormat::RussianLower;
+    assert_eq!(next_text(f, "ю", r).unwrap(), "я");
+    assert_eq!(next_text(f, "я", r), Err(NumberError::Overflow));
 }
 
 #[test]
