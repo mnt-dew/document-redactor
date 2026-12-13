@@ -15,6 +15,7 @@ pub mod ids;
 pub mod inline;
 pub mod numbering;
 pub mod props;
+pub mod rdk;
 pub mod style;
 pub mod validate;
 
@@ -33,6 +34,7 @@ pub use props::{
     EMU_PER_MM, Emu, Highlight, LineRule, LineSpacing, ParagraphProps, ResolvedParagraph,
     ResolvedRun, RunProps, TextAlign, Underline, VertAlign, mm,
 };
+pub use rdk::{Asset, RdkError, RdkFile, RdkRead, RdkWarning};
 pub use style::{Style, StyleKind, StyleProfile};
 pub use validate::{Invariant, Rule};
 

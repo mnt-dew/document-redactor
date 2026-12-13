@@ -18,6 +18,10 @@ ts-rs = { workspace = true, optional = true }
 # Безопасный ZIP-контейнер `container` (S1-07, ADR-0005). flate2 (miniz_oxide) — распаковщик
 # недоверенных записей при чтении и бэкенд zip при записи; zip — запись и перекрёстная сверка.
 thiserror = { workspace = true }
+# Канонический JSON `.rdk` (document.json, meta.json, styles.json — ADR-0007 п. 2–3, S1-08).
+serde_json = { workspace = true }
+# Имена вложений `assets/<sha256>.<ext>` (ADR-0007 п. 1). Та же версия уже есть в дереве.
+sha2 = { workspace = true }
 zip = { workspace = true }
 flate2 = { workspace = true }
 
@@ -27,8 +31,8 @@ flate2 = { workspace = true }
 ts = ["dep:ts-rs"]
 
 [dev-dependencies]
-serde_json = { workspace = true }
 # Свойства: случайное корректное дерево проходит validate(), испорченное — нет (S1-05).
+insta = { version = "=1.49.0", default-features = false }
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
 
 [lints]
