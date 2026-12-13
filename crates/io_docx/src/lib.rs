@@ -17,8 +17,12 @@ pub mod xml;
 pub use compat::read_compat;
 pub use error::{DocxError, OpcProblem, UnsupportedFormat, XmlError};
 pub use opc::{OpcWarning, Package, Relationship, Target};
-pub use props::{NumRef, ParsedPPr, ParsedRPr, read_ppr, read_rpr};
-pub use styles::{ImportedStyles, StyleWarning, read_styles};
+pub use props::{
+    NumRef, ParsedPPr, ParsedRPr, PropsReport, ThemeFonts, read_ppr, read_rpr, read_theme_fonts,
+};
+pub use styles::{
+    ImportedStyles, NumberingStyle, StyleWarning, StyleWarningCode, normalize_style_id, read_styles,
+};
 
 /// Имя модуля ядра (каталог в `crates/`).
 pub const MODULE_NAME: &str = "io_docx";

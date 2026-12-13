@@ -2567,6 +2567,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "insta",
+ "proptest",
  "quick-xml",
  "rdk-model",
  "thiserror 2.0.21",

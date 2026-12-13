@@ -10,7 +10,10 @@
 use std::fmt::Write as _;
 
 use rdk_io_docx::xml::{XmlEvent, XmlReader};
-use rdk_io_docx::{Package, Target, read_compat, read_ppr, read_rpr, read_styles};
+use rdk_io_docx::{
+    ImportedStyles, Package, StyleWarningCode, Target, ThemeFonts, read_compat, read_ppr, read_rpr,
+    read_styles, read_theme_fonts,
+};
 use rdk_model::container::Limits;
 use rdk_model::{
     LayoutCompat, LineRule, LineSpacing, ParagraphProps, StyleId, StyleKind, TextAlign, Underline,
@@ -62,7 +65,7 @@ fn describe(s: &rdk_io_docx::ImportedStyles, style: &str) -> String {
 
 #[test]
 fn word_like_styles_map_by_name_and_resolve() {
-    let s = read_styles(&styles_xml(WORD_LIKE)).unwrap();
+    let s = read(&styles_xml(WORD_LIKE));
     // Стили профиля распознаны по w:name, а не по styleId (a4 → point, a → normal).
     assert_eq!(s.ids["a4"], id("point"));
     assert_eq!(s.ids["a"], id("normal"));
@@ -79,7 +82,14 @@ fn word_like_styles_map_by_name_and_resolve() {
         Some(id("point"))
     );
     assert_eq!(s.profile.styles[&id("Strong1")].kind, StyleKind::Character);
-    assert!(s.warnings.is_empty(), "{:?}", s.warnings);
+    // В фикстуре есть `w:caps`: его нет в модели.
+    assert_eq!(
+        s.warnings,
+        vec![rdk_io_docx::StyleWarning {
+            code: StyleWarningCode::FormatDropped,
+            count: 1
+        }]
+    );
 
     let mut out = String::new();
     writeln!(out, "defaults p: {:?}", s.profile.paragraph_defaults).unwrap();
@@ -92,7 +102,7 @@ fn word_like_styles_map_by_name_and_resolve() {
 
 #[test]
 fn units_and_rules() {
-    let s = read_styles(&styles_xml(WORD_LIKE)).unwrap();
+    let s = read(&styles_xml(WORD_LIKE));
     let rp = s
         .profile
         .resolve_paragraph(Some(&id("point")), &ParagraphProps::default());
@@ -161,8 +171,12 @@ fn based_on_cycle_does_not_hang() {
            <w:style w:type="paragraph" w:styleId="S"><w:name w:val="S"/><w:basedOn w:val="S"/></w:style>
            <w:style w:type="paragraph" w:styleId="M"><w:name w:val="M"/><w:basedOn w:val="нет"/></w:style>"#,
     );
-    let s = read_styles(&xml).unwrap();
-    assert!(s.warnings.iter().any(|w| w.code == "styleCycle"));
+    let s = read(&xml);
+    assert!(
+        s.warnings
+            .iter()
+            .any(|w| w.code == StyleWarningCode::StyleCycle)
+    );
     // Цепочки конечны, resolve завершается.
     for (sid, st) in &s.profile.styles {
         let mut cur = st.based_on.as_ref();
@@ -189,7 +203,7 @@ fn values_clamped_with_warning() {
         <w:rPr><w:sz w:val="0"/></w:rPr></w:style>
         <w:style w:type="paragraph" w:styleId="Y"><w:name w:val="Y"/><w:pPr><w:spacing w:line="0" w:lineRule="atLeast"/></w:pPr><w:rPr><w:sz w:val="40000"/></w:rPr></w:style>"#,
     );
-    let s = read_styles(&xml).unwrap();
+    let s = read(&xml);
     let x = &s.profile.styles[&id("X")];
     assert_eq!(x.paragraph.space_before, Some(0));
     assert_eq!(
@@ -207,7 +221,7 @@ fn values_clamped_with_warning() {
     let w = s
         .warnings
         .iter()
-        .find(|w| w.code == "propsClamped")
+        .find(|w| w.code == StyleWarningCode::PropsClamped)
         .unwrap();
     assert_eq!(w.count, 6);
 }
@@ -219,17 +233,12 @@ fn vanish_maps_to_hidden_with_warning() {
         <w:style w:type="paragraph" w:styleId="H"><w:name w:val="H"/><w:rPr><w:vanish w:val="1"/></w:rPr></w:style>
         <w:style w:type="paragraph" w:styleId="V"><w:name w:val="V"/><w:rPr><w:specVanish/></w:rPr></w:style>"#,
     );
-    let s = read_styles(&xml).unwrap();
+    let s = read(&xml);
     assert_eq!(s.profile.styles[&id("H")].run.hidden, Some(true));
     assert_eq!(s.profile.styles[&id("V")].run.hidden, Some(true));
     assert_eq!(s.profile.run_defaults.hidden, Some(true));
-    assert_eq!(
-        s.warnings
-            .iter()
-            .find(|w| w.code == "hiddenText")
-            .map(|w| w.count),
-        Some(3)
-    );
+    // `hiddenText` по стилям не выдаётся: находка по содержимому (S1-13).
+    assert!(s.warnings.is_empty());
 }
 
 #[test]
@@ -239,19 +248,23 @@ fn style_ids_do_not_collide_and_duplicates_ignored() {
         <w:style w:type="paragraph" w:styleId="a4"><w:name w:val="Пункт"/></w:style>
         <w:style w:type="paragraph" w:styleId="a4"><w:name w:val="Дубль"/></w:style>"#,
     );
-    let s = read_styles(&xml).unwrap();
+    let s = read(&xml);
     // Стиль профиля получает свой id; чужой `point` не вытесняет его.
     assert_eq!(s.ids["a4"], id("point"));
     assert_ne!(s.ids["point"], id("point"));
-    assert!(s.warnings.iter().any(|w| w.code == "styleDuplicate"));
+    assert!(
+        s.warnings
+            .iter()
+            .any(|w| w.code == StyleWarningCode::StyleDuplicate)
+    );
     assert_eq!(s.profile.styles.len(), 2);
 }
 
 #[test]
 fn empty_and_bad_root() {
-    let s = read_styles(&styles_xml("")).unwrap();
+    let s = read(&styles_xml(""));
     assert!(s.profile.styles.is_empty());
-    assert!(read_styles("<w:other xmlns:w=\"x\"/>").is_err());
+    assert!(read_styles("<w:other xmlns:w=\"x\"/>", &ThemeFonts::default()).is_err());
 }
 
 fn first_child_ppr(xml: &str) -> rdk_io_docx::ParsedPPr {
@@ -292,9 +305,9 @@ fn direct_ppr_and_rpr() {
     let mut r = XmlReader::new(&xml);
     r.next_event().unwrap();
     r.next_event().unwrap();
-    let rp = read_rpr(&mut r).unwrap();
+    let rp = read_rpr(&mut r, &ThemeFonts::default()).unwrap();
     assert_eq!(rp.style.as_deref(), Some("Strong1"));
-    assert_eq!(rp.props.font.as_deref(), Some("Cambria"));
+    assert_eq!(rp.props.font.as_deref(), Some("Calibri"));
     assert_eq!(rp.props.bold, Some(true));
     assert_eq!(rp.props.italic, Some(false));
     assert_eq!(rp.props.underline, Some(Underline::Single));
@@ -335,9 +348,7 @@ fn golden_dkp_styles() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../tests/golden/dkp-zdanie-ds1/before.docx"
     );
-    let Ok(bytes) = std::fs::read(path) else {
-        return;
-    };
+    let bytes = std::fs::read(path).expect("эталон dkp-zdanie-ds1 должен быть в репозитории");
     let mut pkg = Package::open(&bytes, &Limits::default()).unwrap();
     let main = pkg.main_part().to_owned();
     let rel = |pkg: &mut Package<'_>, suffix: &str| {
@@ -351,7 +362,11 @@ fn golden_dkp_styles() {
             })
     };
     let styles_part = rel(&mut pkg, "/relationships/styles").expect("styles.xml");
-    let s = read_styles(&pkg.read_xml_part(&styles_part).unwrap()).unwrap();
+    let theme = rel(&mut pkg, "/relationships/theme")
+        .map(|n| read_theme_fonts(&pkg.read_xml_part(&n).unwrap()).unwrap())
+        .unwrap_or_default();
+    let s = read_styles(&pkg.read_xml_part(&styles_part).unwrap(), &theme).unwrap();
+    s.profile.validate().unwrap();
     let compat = rel(&mut pkg, "/relationships/settings")
         .map(|n| read_compat(&pkg.read_xml_part(&n).unwrap()).unwrap());
 
@@ -370,4 +385,179 @@ fn golden_dkp_styles() {
         .unwrap();
     }
     insta::assert_snapshot!("golden_dkp_styles", out);
+}
+
+/// Читает стили без темы и проверяет инвариант: профиль проходит `validate()`.
+fn read(xml: &str) -> ImportedStyles {
+    read_with(xml, &ThemeFonts::default())
+}
+
+fn read_with(xml: &str, theme: &ThemeFonts) -> ImportedStyles {
+    let s = read_styles(xml, theme).unwrap();
+    s.profile.validate().unwrap();
+    s
+}
+
+fn rpr_of(inner: &str, theme: &ThemeFonts) -> rdk_io_docx::ParsedRPr {
+    let xml = format!("<w:r {NS}><w:rPr>{inner}</w:rPr></w:r>");
+    let mut r = XmlReader::new(&xml);
+    r.next_event().unwrap();
+    r.next_event().unwrap();
+    read_rpr(&mut r, theme).unwrap()
+}
+
+#[test]
+fn font_slots_hansi_then_ascii_cs_ignored() {
+    let t = ThemeFonts::default();
+    let p = rpr_of(r#"<w:rFonts w:cs="Arial" w:eastAsia="MS Mincho"/>"#, &t);
+    assert_eq!(p.props.font, None);
+    let p = rpr_of(r#"<w:rFonts w:ascii="A" w:hAnsi="B" w:cs="C"/>"#, &t);
+    assert_eq!(p.props.font.as_deref(), Some("B"));
+    let p = rpr_of(r#"<w:rFonts w:ascii="A" w:cs="C"/>"#, &t);
+    assert_eq!(p.props.font.as_deref(), Some("A"));
+}
+
+const THEME_XML: &str = r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:fontScheme name="Office"><a:majorFont><a:latin typeface="Calibri Light"/><a:ea typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>"#;
+
+#[test]
+fn theme_fonts_beat_explicit_and_resolve() {
+    let theme = read_theme_fonts(THEME_XML).unwrap();
+    assert_eq!(theme.major.as_deref(), Some("Calibri Light"));
+    assert_eq!(theme.minor.as_deref(), Some("Calibri"));
+    // Word 2013+: docDefaults с minorHAnsi, заголовок с majorHAnsi; тема главнее явного имени.
+    let xml = styles_xml(
+        r#"<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi" w:eastAsiaTheme="minorHAnsi" w:hAnsiTheme="minorHAnsi" w:cstheme="minorBidi"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>
+        <w:style w:type="paragraph" w:styleId="H1"><w:name w:val="heading 1"/><w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:hAnsiTheme="majorHAnsi" w:ascii="Arial" w:hAnsi="Arial"/></w:rPr></w:style>"#,
+    );
+    let s = read_with(&xml, &theme);
+    assert_eq!(s.profile.run_defaults.font.as_deref(), Some("Calibri"));
+    assert_eq!(
+        s.profile.styles[&id("H1")].run.font.as_deref(),
+        Some("Calibri Light")
+    );
+    assert!(s.warnings.is_empty());
+    // Темы нет: предупреждение, шрифт не задан (база).
+    let s = read(&xml);
+    assert_eq!(s.profile.run_defaults.font, None);
+    let w = s
+        .warnings
+        .iter()
+        .find(|w| w.code == StyleWarningCode::ThemeMissing)
+        .unwrap();
+    assert_eq!(w.count, 2);
+    assert!(read_theme_fonts("<x/>").is_err());
+}
+
+#[test]
+fn numbering_data_is_kept() {
+    let xml = styles_xml(
+        r#"<w:style w:type="paragraph" w:styleId="L1"><w:name w:val="List 1"/><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="5"/></w:numPr></w:pPr></w:style>
+        <w:style w:type="numbering" w:styleId="NS"><w:name w:val="Моя нумерация"/><w:pPr><w:numPr><w:numId w:val="9"/></w:numPr></w:pPr></w:style>"#,
+    );
+    let s = read(&xml);
+    let n = s.style_num[&id("L1")];
+    assert_eq!((n.num_id, n.ilvl), (Some(5), Some(1)));
+    assert_eq!(s.numbering_styles["NS"].num.unwrap().num_id, Some(9));
+    // Стиль нумерации в профиль не попадает.
+    assert!(!s.profile.styles.contains_key(&id("NS")));
+}
+
+#[test]
+fn style_id_normalized_and_invalid_dropped() {
+    let xml = styles_xml(
+        "<w:style w:type=\"paragraph\" w:styleId=\"e\u{301}\u{1}x\"><w:name w:val=\"A\"/></w:style>\
+         <w:style w:type=\"paragraph\" w:styleId=\"\"><w:name w:val=\"B\"/></w:style>\
+         <w:style w:type=\"paragraph\"><w:name w:val=\"C\"/></w:style>\
+         <w:style w:type=\"paragraph\" w:styleId=\"D\"><w:name w:val=\"D\"/><w:basedOn w:val=\"нет\"/></w:style>\
+         <w:style w:type=\"paragraph\" w:styleId=\"E\"><w:name w:val=\"E\"/><w:basedOn w:val=\"Ch\"/></w:style>\
+         <w:style w:type=\"character\" w:styleId=\"Ch\"><w:name w:val=\"Ch\"/></w:style>",
+    );
+    let s = read(&xml);
+    assert!(s.ids.contains_key("éx"), "{:?}", s.ids.keys());
+    let count = |c| s.warnings.iter().find(|w| w.code == c).map(|w| w.count);
+    assert_eq!(count(StyleWarningCode::StyleIdInvalid), Some(2));
+    assert_eq!(count(StyleWarningCode::BasedOnInvalid), Some(2));
+    assert_eq!(s.profile.styles[&id("E")].based_on, None);
+}
+
+#[test]
+fn aliases_fallback_and_whitespace() {
+    let xml = styles_xml(
+        r#"<w:style w:type="paragraph" w:styleId="X1"><w:name w:val="Мой  стиль"/><w:aliases w:val="Foo, Пункт  "/></w:style>
+        <w:style w:type="paragraph" w:styleId="X2"><w:name w:val="Заголовок   раздела"/></w:style>"#,
+    );
+    let s = read(&xml);
+    assert_eq!(s.ids["X1"], id("point"));
+    assert_eq!(s.ids["X2"], id("sectionHeading"));
+    assert_eq!(s.profile.styles[&id("point")].name, "Мой стиль");
+}
+
+#[test]
+fn collision_suffix_underscore() {
+    let xml = styles_xml(
+        r#"<w:style w:type="paragraph" w:styleId="point"><w:name w:val="Чужой"/></w:style>
+        <w:style w:type="paragraph" w:styleId="a4"><w:name w:val="Пункт"/></w:style>"#,
+    );
+    let s = read(&xml);
+    assert_eq!(s.ids["point"], id("point_2"));
+}
+
+#[test]
+fn strict_units_strike_and_dropped_formats() {
+    let t = ThemeFonts::default();
+    let p = rpr_of(r#"<w:sz w:val="12pt"/>"#, &t);
+    assert_eq!(p.props.size, None);
+    assert_eq!(p.report.bad_values, 1);
+    let p = rpr_of(r#"<w:dstrike/><w:strike w:val="0"/>"#, &t);
+    assert_eq!(p.props.strike, Some(true));
+    let p = rpr_of(r#"<w:strike/><w:dstrike w:val="0"/>"#, &t);
+    assert_eq!(p.props.strike, Some(true));
+    let p = rpr_of(r#"<w:caps/><w:smallCaps w:val="0"/>"#, &t);
+    assert_eq!(p.report.dropped, 1);
+    let xml = styles_xml(
+        r#"<w:style w:type="paragraph" w:styleId="S"><w:name w:val="S"/><w:pPr><w:ind w:left="1cm"/></w:pPr><w:rPr><w:caps/></w:rPr></w:style>"#,
+    );
+    let s = read(&xml);
+    let codes: Vec<_> = s.warnings.iter().map(|w| w.code).collect();
+    assert!(codes.contains(&StyleWarningCode::BadValue));
+    assert!(codes.contains(&StyleWarningCode::FormatDropped));
+}
+
+mod garbage {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn pick(items: &'static [&'static str]) -> impl Strategy<Value = &'static str> {
+        prop::sample::select(items)
+    }
+
+    prop_compose! {
+        fn style()(
+            ty in pick(&["paragraph", "character", "numbering", "table", "x"]),
+            sid in pick(&["a", "b", "c", "", "e\u{301}", "x  y", "point", "a4", "\u{1}"]),
+            name in pick(&["Пункт", "Normal", "  Пункт ", "Подпункт", "", "Заголовок   раздела", "q"]),
+            based in pick(&["a", "b", "c", "zz", "point", ""]),
+            left in any::<i64>(),
+            line in any::<i64>(),
+            rule in pick(&["auto", "exact", "atLeast", "bad"]),
+            sz in any::<i64>(),
+            color in pick(&["auto", "1f497d", "zzz", "12345", "FFFFFF"]),
+            font in pick(&["Arial", "", "A\u{301}\u{2}b"]),
+        ) -> String {
+            format!(
+                r#"<w:style w:type="{ty}" w:styleId="{sid}"><w:name w:val="{name}"/><w:basedOn w:val="{based}"/><w:pPr><w:numPr><w:numId w:val="{left}"/></w:numPr><w:ind w:left="{left}" w:hanging="{line}"/><w:spacing w:line="{line}" w:lineRule="{rule}" w:before="{sz}"/></w:pPr><w:rPr><w:sz w:val="{sz}"/><w:color w:val="{color}"/><w:rFonts w:ascii="{font}"/></w:rPr></w:style>"#
+            )
+        }
+    }
+
+    proptest! {
+        /// Любой разобранный `styles.xml` даёт профиль, проходящий `validate()`.
+        #[test]
+        fn imported_profile_always_validates(styles in prop::collection::vec(style(), 0..12)) {
+            let xml = styles_xml(&styles.concat());
+            if let Ok(s) = read_styles(&xml, &ThemeFonts::default()) {
+                prop_assert!(s.profile.validate().is_ok());
+            }
+        }
+    }
 }

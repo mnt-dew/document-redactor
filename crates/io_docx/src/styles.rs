@@ -1,12 +1,12 @@
 //! `word/styles.xml` → `StyleProfile` документа (S1-11, IO-1, ED-2; ADR-0008).
 //!
-//! - `docDefaults` → `paragraph_defaults` / `run_defaults`; `latentStyles` и стили таблиц и
-//!   нумерации пропускаются;
+//! - `docDefaults` → `paragraph_defaults` / `run_defaults`; `latentStyles` и стили таблиц
+//!   пропускаются;
 //! - стили абзаца и символа с `basedOn` (цикл разрывается при чтении, `resolve` ему тоже не
-//!   подвержен);
-//! - стили профиля распознаются по `w:name`, а не по `w:styleId` (Word переименовывает id:
-//!   `Punkt` → `a4`, S1-03); прочие стили сохраняют `styleId` как идентификатор;
-//! - имена шрифтов — как в документе (ADR-0002 п. 4).
+//!   подвержен); `numPr` стилей абзаца и стили `type="numbering"` сохраняются для S1-12;
+//! - стили профиля распознаются по `w:name` (запасной путь — `w:aliases`), а не по `w:styleId`
+//!   (Word переименовывает id: `Punkt` → `a4`, S1-03); прочие стили сохраняют `styleId`;
+//! - имена шрифтов — как в документе (ADR-0002 п. 4); шрифты темы берутся из [`ThemeFonts`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -14,10 +14,11 @@ use rdk_model::{
     FORMAT_VERSION, PageSetup, ParagraphProps, RunProps, Style, StyleId, StyleKind, StyleProfile,
     style::ids,
 };
-use unicode_normalization::UnicodeNormalization;
 
 use crate::error::XmlError;
-use crate::props::{W_NS, read_ppr, read_rpr, skip_subtree};
+use crate::props::{
+    NumRef, PropsReport, ThemeFonts, W_NS, clean_text, read_ppr, read_rpr, skip_subtree,
+};
 use crate::xml::{XmlEvent, XmlReader};
 
 /// Идентификаторы видов СЕ, которых нет в `gost_default` (ADR-0008, ED-2).
@@ -37,15 +38,63 @@ pub const MAX_STYLES: usize = 10_000;
 /// Предел длины цепочки `basedOn`, как в модели.
 const MAX_BASED_ON: usize = 32;
 
-/// Предупреждение чтения стилей (в `ImportWarning`/находки превращает S1-13/S1-25).
+/// Вид предупреждения чтения стилей (в `ImportWarning` превращает слой импорта).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StyleWarningCode {
+    /// Значения приведены к допустимым.
+    PropsClamped,
+    /// Значение не число (например, Strict «12pt»): свойство пропущено.
+    BadValue,
+    /// Цикл (или слишком длинная цепочка) `basedOn` разорван.
+    StyleCycle,
+    /// Повтор `styleId` проигнорирован.
+    StyleDuplicate,
+    /// Стилей больше предела.
+    StyleLimit,
+    /// У стиля нет `styleId` (или он пуст после очистки): стиль отброшен.
+    StyleIdInvalid,
+    /// `basedOn` указывает на несуществующий стиль или стиль другого вида: связь снята.
+    BasedOnInvalid,
+    /// Ссылка на шрифт темы, а темы нет: шрифт не задан.
+    ThemeMissing,
+    /// Форматирование, которого нет в модели (`caps`, `smallCaps`), отброшено.
+    FormatDropped,
+}
+
+impl StyleWarningCode {
+    /// Код для `ImportWarning` (camelCase).
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PropsClamped => "propsClamped",
+            Self::BadValue => "badValue",
+            Self::StyleCycle => "styleCycle",
+            Self::StyleDuplicate => "styleDuplicate",
+            Self::StyleLimit => "styleLimit",
+            Self::StyleIdInvalid => "styleIdInvalid",
+            Self::BasedOnInvalid => "basedOnInvalid",
+            Self::ThemeMissing => "themeMissing",
+            Self::FormatDropped => "formatDropped",
+        }
+    }
+}
+
+/// Предупреждение чтения стилей.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StyleWarning {
-    /// Код: `hiddenText` (в стилях есть `w:vanish`), `propsClamped` (значения приведены к
-    /// допустимым), `styleCycle` (цикл `basedOn` разорван), `styleDuplicate` (повтор `styleId`
-    /// проигнорирован), `styleLimit` (стилей больше предела).
-    pub code: &'static str,
+    /// Вид.
+    pub code: StyleWarningCode,
     /// Сколько случаев.
     pub count: u32,
+}
+
+/// Стиль нумерации (`w:type="numbering"`): данные для S1-12.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NumberingStyle {
+    /// Отображаемое имя.
+    pub name: String,
+    /// `w:numPr` стиля (обычно `numId`).
+    pub num: Option<NumRef>,
 }
 
 /// Результат чтения `styles.xml`.
@@ -53,12 +102,17 @@ pub struct StyleWarning {
 pub struct ImportedStyles {
     /// Профиль документа: значения по умолчанию и стили как в файле.
     pub profile: StyleProfile,
-    /// `w:styleId` → идентификатор в профиле (для `w:pStyle`/`w:rStyle` в содержимом).
+    /// Нормализованный `w:styleId` (см. [`normalize_style_id`]) → идентификатор в профиле
+    /// (для `w:pStyle`/`w:rStyle` в содержимом).
     pub ids: BTreeMap<String, StyleId>,
     /// Стиль абзаца по умолчанию (`w:default="1"`).
     pub default_paragraph: Option<StyleId>,
     /// Стиль символа по умолчанию.
     pub default_character: Option<StyleId>,
+    /// `w:numPr` стилей абзаца (нумерация через стиль, ADR-0008).
+    pub style_num: BTreeMap<StyleId, NumRef>,
+    /// Стили нумерации по нормализованному `styleId`.
+    pub numbering_styles: BTreeMap<String, NumberingStyle>,
     /// Предупреждения.
     pub warnings: Vec<StyleWarning>,
 }
@@ -67,30 +121,35 @@ impl Default for ImportedStyles {
     /// Документ без `styles.xml`: пустые значения по умолчанию, без стилей.
     fn default() -> Self {
         Self {
-            profile: empty_profile(),
+            profile: StyleProfile {
+                format_version: FORMAT_VERSION,
+                page: PageSetup::gost_a4(),
+                paragraph_defaults: ParagraphProps::default(),
+                run_defaults: RunProps::default(),
+                styles: BTreeMap::new(),
+            },
             ids: BTreeMap::new(),
             default_paragraph: None,
             default_character: None,
+            style_num: BTreeMap::new(),
+            numbering_styles: BTreeMap::new(),
             warnings: Vec::new(),
         }
     }
 }
 
-fn empty_profile() -> StyleProfile {
-    StyleProfile {
-        format_version: FORMAT_VERSION,
-        page: PageSetup::gost_a4(),
-        paragraph_defaults: ParagraphProps::default(),
-        run_defaults: RunProps::default(),
-        styles: BTreeMap::new(),
-    }
+/// Нормализация `w:styleId`/`w:basedOn`/`w:pStyle`: NFC, без управляющих символов и
+/// повторных пробелов. Пустой результат — недопустимый id.
+#[must_use]
+pub fn normalize_style_id(s: &str) -> String {
+    clean_text(s)
 }
 
 /// Идентификатор профиля по отображаемому имени (`w:name`), без учёта регистра.
 /// «Normal» — внутреннее имя «Обычного» в файле Word.
 #[must_use]
 pub fn profile_id_by_name(name: &str) -> Option<&'static str> {
-    let n = name.trim().to_lowercase();
+    let n = clean_text(name).to_lowercase();
     Some(match n.as_str() {
         "обычный" | "normal" => ids::NORMAL,
         "заголовок раздела" => ids::SECTION_HEADING,
@@ -105,30 +164,41 @@ pub fn profile_id_by_name(name: &str) -> Option<&'static str> {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ty {
+    Paragraph,
+    Character,
+    Numbering,
+}
+
 struct Raw {
     docx_id: String,
     name: String,
-    kind: StyleKind,
+    aliases: Vec<String>,
+    ty: Ty,
     default: bool,
     based_on: Option<String>,
+    num: Option<NumRef>,
     paragraph: ParagraphProps,
     run: RunProps,
 }
 
 #[derive(Default)]
 struct Counters {
-    hidden: u32,
-    clamped: u32,
+    props: PropsReport,
     cycles: u32,
     duplicates: u32,
     limit: u32,
+    bad_id: u32,
+    bad_based_on: u32,
 }
 
-/// Читает `word/styles.xml` (декодированный текст, [`crate::xml::decode_xml`]).
+/// Читает `word/styles.xml` (декодированный текст, [`crate::xml::decode_xml`]). `theme` —
+/// шрифты темы ([`crate::props::read_theme_fonts`]); без темы — `ThemeFonts::default()`.
 ///
 /// # Errors
 /// [`XmlError`] чтения; корень не `w:styles` — `Malformed`.
-pub fn read_styles(xml: &str) -> Result<ImportedStyles, XmlError> {
+pub fn read_styles(xml: &str, theme: &ThemeFonts) -> Result<ImportedStyles, XmlError> {
     let mut r = XmlReader::new(xml);
     match r.next_event()? {
         Some(XmlEvent::Start(e)) if e.is(W_NS, "styles") => {}
@@ -141,18 +211,22 @@ pub fn read_styles(xml: &str) -> Result<ImportedStyles, XmlError> {
     while let Some(ev) = r.next_event()? {
         let XmlEvent::Start(e) = ev else { continue };
         if e.is(W_NS, "docDefaults") {
-            read_defaults(&mut r, &mut out.profile, &mut cnt)?;
+            read_defaults(&mut r, &mut out.profile, theme, &mut cnt)?;
         } else if e.is(W_NS, "style") {
-            let kind = match e.attr(W_NS, "type") {
-                Some("paragraph") | None => Some(StyleKind::Paragraph),
-                Some("character") => Some(StyleKind::Character),
+            let ty = match e.attr(W_NS, "type") {
+                Some("paragraph") | None => Some(Ty::Paragraph),
+                Some("character") => Some(Ty::Character),
+                Some("numbering") => Some(Ty::Numbering),
                 Some(_) => None,
             };
-            let docx_id = e.attr(W_NS, "styleId").map(str::to_owned);
+            let docx_id = e
+                .attr(W_NS, "styleId")
+                .map(normalize_style_id)
+                .filter(|s| !s.is_empty());
             let default = e
                 .attr(W_NS, "default")
                 .is_some_and(|v| matches!(v.trim(), "1" | "true" | "on"));
-            let raw = read_style(&mut r, kind, docx_id, default, &mut cnt)?;
+            let raw = read_style(&mut r, ty, docx_id, default, theme, &mut cnt)?;
             if let Some(raw) = raw {
                 if raws.len() >= MAX_STYLES {
                     cnt.limit += 1;
@@ -168,12 +242,17 @@ pub fn read_styles(xml: &str) -> Result<ImportedStyles, XmlError> {
         }
     }
     build(raws, &mut out, &mut cnt);
+    use StyleWarningCode as C;
     for (code, count) in [
-        ("hiddenText", cnt.hidden),
-        ("propsClamped", cnt.clamped),
-        ("styleCycle", cnt.cycles),
-        ("styleDuplicate", cnt.duplicates),
-        ("styleLimit", cnt.limit),
+        (C::PropsClamped, cnt.props.clamped),
+        (C::BadValue, cnt.props.bad_values),
+        (C::ThemeMissing, cnt.props.theme_missing),
+        (C::FormatDropped, cnt.props.dropped),
+        (C::StyleCycle, cnt.cycles),
+        (C::StyleDuplicate, cnt.duplicates),
+        (C::StyleLimit, cnt.limit),
+        (C::StyleIdInvalid, cnt.bad_id),
+        (C::BasedOnInvalid, cnt.bad_based_on),
     ] {
         if count > 0 {
             out.warnings.push(StyleWarning { code, count });
@@ -185,6 +264,7 @@ pub fn read_styles(xml: &str) -> Result<ImportedStyles, XmlError> {
 fn read_defaults(
     r: &mut XmlReader<'_>,
     profile: &mut StyleProfile,
+    theme: &ThemeFonts,
     cnt: &mut Counters,
 ) -> Result<(), XmlError> {
     loop {
@@ -208,12 +288,11 @@ fn read_defaults(
                         Some(XmlEvent::Start(c)) => {
                             if is_p && c.is(W_NS, "pPr") {
                                 let p = read_ppr(r)?;
-                                cnt.clamped += p.clamped;
+                                cnt.props.add(&p.report);
                                 profile.paragraph_defaults = p.props;
                             } else if is_r && c.is(W_NS, "rPr") {
-                                let p = read_rpr(r)?;
-                                cnt.clamped += p.clamped;
-                                cnt.hidden += u32::from(p.props.hidden == Some(true));
+                                let p = read_rpr(r, theme)?;
+                                cnt.props.add(&p.report);
                                 profile.run_defaults = p.props;
                             } else {
                                 skip_subtree(r)?;
@@ -228,13 +307,16 @@ fn read_defaults(
 
 fn read_style(
     r: &mut XmlReader<'_>,
-    kind: Option<StyleKind>,
+    ty: Option<Ty>,
     docx_id: Option<String>,
     default: bool,
+    theme: &ThemeFonts,
     cnt: &mut Counters,
 ) -> Result<Option<Raw>, XmlError> {
     let mut name = None;
+    let mut aliases = Vec::new();
     let mut based_on = None;
+    let mut num = None;
     let mut paragraph = ParagraphProps::default();
     let mut run = RunProps::default();
     loop {
@@ -244,19 +326,31 @@ fn read_style(
             Some(XmlEvent::Text(_)) => {}
             Some(XmlEvent::Start(e)) => {
                 if e.is(W_NS, "name") {
-                    name = e.attr(W_NS, "val").map(clean);
+                    name = e.attr(W_NS, "val").map(clean_text);
+                    skip_subtree(r)?;
+                } else if e.is(W_NS, "aliases") {
+                    // Части через запятую.
+                    aliases = e
+                        .attr(W_NS, "val")
+                        .map(|v| {
+                            v.split(',')
+                                .map(clean_text)
+                                .filter(|a| !a.is_empty())
+                                .collect()
+                        })
+                        .unwrap_or_default();
                     skip_subtree(r)?;
                 } else if e.is(W_NS, "basedOn") {
-                    based_on = e.attr(W_NS, "val").map(str::to_owned);
+                    based_on = e.attr(W_NS, "val").map(normalize_style_id);
                     skip_subtree(r)?;
                 } else if e.is(W_NS, "pPr") {
                     let p = read_ppr(r)?;
-                    cnt.clamped += p.clamped;
+                    cnt.props.add(&p.report);
+                    num = p.num;
                     paragraph = p.props;
                 } else if e.is(W_NS, "rPr") {
-                    let p = read_rpr(r)?;
-                    cnt.clamped += p.clamped;
-                    cnt.hidden += u32::from(p.props.hidden == Some(true));
+                    let p = read_rpr(r, theme)?;
+                    cnt.props.add(&p.report);
                     run = p.props;
                 } else {
                     skip_subtree(r)?;
@@ -264,43 +358,63 @@ fn read_style(
             }
         }
     }
-    let (Some(kind), Some(docx_id)) = (kind, docx_id) else {
+    let Some(ty) = ty else {
+        return Ok(None);
+    };
+    let Some(docx_id) = docx_id else {
+        cnt.bad_id += 1;
         return Ok(None);
     };
     let name = name
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| docx_id.clone());
-    if kind == StyleKind::Character {
+    if ty == Ty::Character {
         // Стиль символа задаёт только свойства текста.
         paragraph = ParagraphProps::default();
+        num = None;
     }
     Ok(Some(Raw {
         docx_id,
         name,
-        kind,
+        aliases,
+        ty,
         default,
         based_on,
+        num,
         paragraph,
         run,
     }))
 }
 
-fn clean(s: &str) -> String {
-    s.nfc()
-        .filter(|c| !c.is_control())
-        .collect::<String>()
-        .trim()
-        .to_owned()
-}
-
 fn build(raws: Vec<Raw>, out: &mut ImportedStyles, cnt: &mut Counters) {
-    // Идентификаторы: по имени (только стили абзаца), иначе — `styleId`; без коллизий.
+    // Стили нумерации — отдельно, в профиль не попадают.
+    let (numbering, raws): (Vec<Raw>, Vec<Raw>) =
+        raws.into_iter().partition(|r| r.ty == Ty::Numbering);
+    for n in numbering {
+        out.numbering_styles.insert(
+            n.docx_id,
+            NumberingStyle {
+                name: n.name,
+                num: n.num,
+            },
+        );
+    }
+
+    // Идентификаторы: по имени, затем по `w:aliases` (только стили абзаца), иначе — `styleId`.
     let mut taken: BTreeSet<String> = BTreeSet::new();
     let mut by_docx: HashMap<String, StyleId> = HashMap::new();
-    // Сначала стили профиля, чтобы чужой `styleId` не занял их идентификатор.
     for raw in &raws {
-        if raw.kind == StyleKind::Paragraph
+        if raw.ty == Ty::Paragraph
             && let Some(pid) = profile_id_by_name(&raw.name)
+            && taken.insert(pid.to_owned())
+        {
+            by_docx.insert(raw.docx_id.clone(), StyleId::new(pid));
+        }
+    }
+    for raw in &raws {
+        if raw.ty == Ty::Paragraph
+            && !by_docx.contains_key(&raw.docx_id)
+            && let Some(pid) = raw.aliases.iter().find_map(|a| profile_id_by_name(a))
             && taken.insert(pid.to_owned())
         {
             by_docx.insert(raw.docx_id.clone(), StyleId::new(pid));
@@ -313,27 +427,26 @@ fn build(raws: Vec<Raw>, out: &mut ImportedStyles, cnt: &mut Counters) {
         let mut id = raw.docx_id.clone();
         let mut n = 2u32;
         while !taken.insert(id.clone()) {
-            id = format!("{}~{n}", raw.docx_id);
+            id = format!("{}_{n}", raw.docx_id);
             n += 1;
         }
         by_docx.insert(raw.docx_id.clone(), StyleId::new(id));
     }
     // `basedOn` по `styleId` → идентификатор профиля; тип должен совпадать.
-    let kinds: HashMap<&str, StyleKind> =
-        raws.iter().map(|r| (r.docx_id.as_str(), r.kind)).collect();
+    let kinds: HashMap<&str, Ty> = raws.iter().map(|r| (r.docx_id.as_str(), r.ty)).collect();
     let mut based: BTreeMap<StyleId, Option<StyleId>> = BTreeMap::new();
     for raw in &raws {
         let Some(me) = by_docx.get(&raw.docx_id) else {
             continue;
         };
-        let parent = raw
-            .based_on
-            .as_deref()
-            .filter(|b| kinds.get(b) == Some(&raw.kind))
-            .and_then(|b| by_docx.get(b))
-            .filter(|p| *p != me)
-            .cloned();
-        based.insert(me.clone(), parent);
+        let parent = raw.based_on.as_deref().and_then(|b| {
+            let ok = kinds.get(b) == Some(&raw.ty) && b != raw.docx_id;
+            if !ok {
+                cnt.bad_based_on += 1;
+            }
+            ok.then(|| by_docx.get(b)).flatten()
+        });
+        based.insert(me.clone(), parent.cloned());
     }
     break_cycles(&mut based, cnt);
     for raw in raws {
@@ -341,16 +454,23 @@ fn build(raws: Vec<Raw>, out: &mut ImportedStyles, cnt: &mut Counters) {
             continue;
         };
         if raw.default {
-            match raw.kind {
-                StyleKind::Paragraph => out.default_paragraph.get_or_insert_with(|| id.clone()),
-                StyleKind::Character => out.default_character.get_or_insert_with(|| id.clone()),
+            match raw.ty {
+                Ty::Character => out.default_character.get_or_insert_with(|| id.clone()),
+                _ => out.default_paragraph.get_or_insert_with(|| id.clone()),
             };
+        }
+        if let Some(n) = raw.num {
+            out.style_num.insert(id.clone(), n);
         }
         out.profile.styles.insert(
             id.clone(),
             Style {
                 name: raw.name,
-                kind: raw.kind,
+                kind: if raw.ty == Ty::Character {
+                    StyleKind::Character
+                } else {
+                    StyleKind::Paragraph
+                },
                 based_on: based.get(&id).cloned().flatten(),
                 paragraph: raw.paragraph,
                 run: raw.run,

@@ -3,9 +3,12 @@
 //! Одни и те же сопоставления используют `styles.xml` (здесь) и `document.xml` (S1-13), экспорт
 //! (S1-20) пишет обратно по тем же таблицам. Единицы — как в модели (ADR-0006 п. 6): длины в
 //! EMU (1 твип = 635 EMU), кегль в полупунктах, интервал `auto` — в 240-х долях строки.
-//! Значения приводятся к допустимым для `validate()`; каждое приведение считается в `clamped`
-//! (вызывающий превращает счётчик в предупреждение). Имена шрифтов — как в документе
-//! (ADR-0002 п. 4), только NFC и без управляющих символов.
+//! Значения приводятся к допустимым для `validate()`; каждый случай считается в
+//! [`PropsReport`] (вызывающий превращает счётчики в предупреждения). Имена шрифтов — как в
+//! документе (ADR-0002 п. 4), только NFC и без управляющих символов.
+//!
+//! Переключатели (`b`, `i`, `strike`, `vanish`) читаются как есть, без правил §17.7.3
+//! ECMA-376 (ADR-0008, «Уточнения S1-11»).
 
 use rdk_model::{
     Emu, Highlight, LineRule, LineSpacing, MAX_PAGE_SIDE, ParagraphProps, RunProps, TextAlign,
@@ -26,6 +29,58 @@ const MAX_LINE_AUTO: i32 = 2400;
 /// Наибольший кегль, полупункты.
 const MAX_SIZE: u16 = 3276;
 
+/// Шрифты темы документа (`theme1.xml`, `a:fontScheme`, `a:latin`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThemeFonts {
+    /// Шрифт заголовков (`majorFont`).
+    pub major: Option<String>,
+    /// Шрифт основного текста (`minorFont`).
+    pub minor: Option<String>,
+}
+
+const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+
+/// Читает шрифты темы из `word/theme/theme1.xml`.
+///
+/// # Errors
+/// [`XmlError`] чтения; корень не `a:theme` — `Malformed`.
+pub fn read_theme_fonts(xml: &str) -> Result<ThemeFonts, XmlError> {
+    let mut r = XmlReader::new(xml);
+    match r.next_event()? {
+        Some(XmlEvent::Start(e)) if e.is(A_NS, "theme") => {}
+        _ => return Err(XmlError::Malformed),
+    }
+    let mut out = ThemeFonts::default();
+    // Путь локальных имён открытых элементов.
+    let mut path: Vec<String> = vec!["theme".to_owned()];
+    while let Some(ev) = r.next_event()? {
+        match ev {
+            XmlEvent::Start(e) => {
+                if e.is(A_NS, "latin") && path.len() >= 2 {
+                    let face = e
+                        .attr("", "typeface")
+                        .map(clean_font)
+                        .filter(|f| !f.is_empty());
+                    let n = path.len();
+                    if path[n - 2] == "fontScheme" {
+                        match path[n - 1].as_str() {
+                            "majorFont" => out.major = out.major.take().or(face),
+                            "minorFont" => out.minor = out.minor.take().or(face),
+                            _ => {}
+                        }
+                    }
+                }
+                path.push(e.name.local);
+            }
+            XmlEvent::End => {
+                path.pop();
+            }
+            XmlEvent::Text(_) => {}
+        }
+    }
+    Ok(out)
+}
+
 /// Ссылка на нумерацию в `w:numPr` (разбирает S1-12).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NumRef {
@@ -33,6 +88,29 @@ pub struct NumRef {
     pub num_id: Option<u32>,
     /// `w:ilvl`.
     pub ilvl: Option<u8>,
+}
+
+/// Счётчики случаев при разборе свойств.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PropsReport {
+    /// Значения, приведённые к допустимым.
+    pub clamped: u32,
+    /// Значения не в твипах/числах (например, Strict «12pt»): свойство пропущено.
+    pub bad_values: u32,
+    /// Ссылки на шрифт темы, когда темы нет.
+    pub theme_missing: u32,
+    /// Форматирование, которого нет в модели (`caps`, `smallCaps`).
+    pub dropped: u32,
+}
+
+impl PropsReport {
+    /// Прибавляет счётчики другого отчёта.
+    pub fn add(&mut self, o: &PropsReport) {
+        self.clamped += o.clamped;
+        self.bad_values += o.bad_values;
+        self.theme_missing += o.theme_missing;
+        self.dropped += o.dropped;
+    }
 }
 
 /// Результат разбора `w:pPr`.
@@ -44,8 +122,8 @@ pub struct ParsedPPr {
     pub style: Option<String>,
     /// `w:numPr`, если есть.
     pub num: Option<NumRef>,
-    /// Сколько значений пришлось привести к допустимым.
-    pub clamped: u32,
+    /// Что пришлось исправить или пропустить.
+    pub report: PropsReport,
 }
 
 /// Результат разбора `w:rPr`.
@@ -55,8 +133,8 @@ pub struct ParsedRPr {
     pub props: RunProps,
     /// `w:rStyle` — `w:styleId` стиля символа.
     pub style: Option<String>,
-    /// Сколько значений пришлось привести к допустимым.
-    pub clamped: u32,
+    /// Что пришлось исправить или пропустить.
+    pub report: PropsReport,
 }
 
 /// Булево значение переключателя OOXML (`w:b`, `w:keepNext`): без `w:val` — истина.
@@ -71,24 +149,29 @@ fn val(e: &Element) -> Option<&str> {
     e.attr(W_NS, "val").map(str::trim)
 }
 
-/// Целое из атрибута; нечисловое — `None`.
-fn int(s: Option<&str>) -> Option<i64> {
-    s?.trim().parse::<i64>().ok()
+/// Целое из атрибута; присутствующее, но не целое (Strict «12pt») считается в `bad_values`.
+fn int(s: Option<&str>, rep: &mut PropsReport) -> Option<i64> {
+    let s = s?;
+    let v = s.trim().parse::<i64>().ok();
+    if v.is_none() {
+        rep.bad_values += 1;
+    }
+    v
 }
 
 /// Твипы → EMU с приведением к `lo..=hi`.
-fn len(twips: i64, lo: Emu, hi: Emu, clamped: &mut u32) -> Emu {
+fn len(twips: i64, lo: Emu, hi: Emu, rep: &mut PropsReport) -> Emu {
     let emu = twips.saturating_mul(EMU_PER_TWIP);
     let c = emu.clamp(i64::from(lo), i64::from(hi));
     if c != emu {
-        *clamped += 1;
+        rep.clamped += 1;
     }
     // `c` в пределах `lo..=hi`, то есть в i32.
     i32::try_from(c).unwrap_or(0)
 }
 
 /// Читает содержимое `pPr`/`rPr` (после `Start` самого элемента) до его конца; на каждый
-/// прямой потомок и на его потомков вызывает `f(глубина, элемент)`; глубина потомка — 1.
+/// потомок вызывает `f(глубина, элемент)`; глубина прямого потомка — 1.
 fn walk(reader: &mut XmlReader<'_>, mut f: impl FnMut(usize, &Element)) -> Result<(), XmlError> {
     let mut depth = 0usize;
     loop {
@@ -136,9 +219,9 @@ pub fn read_ppr(reader: &mut XmlReader<'_>) -> Result<ParsedPPr, XmlError> {
             && let Some(n) = out.num.as_mut()
         {
             if e.is(W_NS, "ilvl") {
-                n.ilvl = int(val(e)).and_then(|v| u8::try_from(v).ok());
+                n.ilvl = int(val(e), &mut out.report).and_then(|v| u8::try_from(v).ok());
             } else if e.is(W_NS, "numId") {
-                n.num_id = int(val(e)).and_then(|v| u32::try_from(v).ok());
+                n.num_id = int(val(e), &mut out.report).and_then(|v| u32::try_from(v).ok());
             }
         }
     })?;
@@ -147,7 +230,7 @@ pub fn read_ppr(reader: &mut XmlReader<'_>) -> Result<ParsedPPr, XmlError> {
 
 fn ppr_child(e: &Element, out: &mut ParsedPPr) {
     let p = &mut out.props;
-    let c = &mut out.clamped;
+    let c = &mut out.report;
     if e.is(W_NS, "pStyle") {
         out.style = val(e).map(str::to_owned);
     } else if e.is(W_NS, "jc") {
@@ -163,27 +246,27 @@ fn ppr_child(e: &Element, out: &mut ParsedPPr) {
             _ => p.align,
         };
     } else if e.is(W_NS, "ind") {
-        let abs = |v: i64, c: &mut u32| len(v, -MAX_PAGE_SIDE, MAX_PAGE_SIDE, c);
-        if let Some(v) = int(e.attr(W_NS, "left").or_else(|| e.attr(W_NS, "start"))) {
+        let abs = |v: i64, c: &mut PropsReport| len(v, -MAX_PAGE_SIDE, MAX_PAGE_SIDE, c);
+        if let Some(v) = int(e.attr(W_NS, "left").or_else(|| e.attr(W_NS, "start")), c) {
             p.indent_left = Some(abs(v, c));
         }
-        if let Some(v) = int(e.attr(W_NS, "right").or_else(|| e.attr(W_NS, "end"))) {
+        if let Some(v) = int(e.attr(W_NS, "right").or_else(|| e.attr(W_NS, "end")), c) {
             p.indent_right = Some(abs(v, c));
         }
         // `hanging` перекрывает `firstLine` (17.3.1.12): выступ — отрицательный первый отступ.
-        if let Some(v) = int(e.attr(W_NS, "hanging")) {
+        if let Some(v) = int(e.attr(W_NS, "hanging"), c) {
             p.first_line = Some(abs(v.saturating_neg(), c));
-        } else if let Some(v) = int(e.attr(W_NS, "firstLine")) {
+        } else if let Some(v) = int(e.attr(W_NS, "firstLine"), c) {
             p.first_line = Some(abs(v, c));
         }
     } else if e.is(W_NS, "spacing") {
-        if let Some(v) = int(e.attr(W_NS, "before")) {
+        if let Some(v) = int(e.attr(W_NS, "before"), c) {
             p.space_before = Some(len(v, 0, MAX_PAGE_SIDE, c));
         }
-        if let Some(v) = int(e.attr(W_NS, "after")) {
+        if let Some(v) = int(e.attr(W_NS, "after"), c) {
             p.space_after = Some(len(v, 0, MAX_PAGE_SIDE, c));
         }
-        if let Some(v) = int(e.attr(W_NS, "line")) {
+        if let Some(v) = int(e.attr(W_NS, "line"), c) {
             p.line_spacing = Some(line_spacing(v, e.attr(W_NS, "lineRule"), c));
         }
     } else if e.is(W_NS, "keepNext") {
@@ -199,25 +282,25 @@ fn ppr_child(e: &Element, out: &mut ParsedPPr) {
 
 /// `w:spacing/@w:line`: `auto` — 240-е доли строки, `exact`/`atLeast` — твипы. Нулевой и
 /// отрицательный интервал (для `atLeast = 0` Word даёт одинарный) заменяется одинарным.
-fn line_spacing(v: i64, rule: Option<&str>, clamped: &mut u32) -> LineSpacing {
+fn line_spacing(v: i64, rule: Option<&str>, rep: &mut PropsReport) -> LineSpacing {
     let (rule, exact) = match rule.map(str::trim) {
         Some("exact") => (LineRule::Exact, true),
         Some("atLeast") => (LineRule::AtLeast, true),
         _ => (LineRule::Auto, false),
     };
     if v <= 0 {
-        *clamped += 1;
+        rep.clamped += 1;
         return LineSpacing::SINGLE;
     }
     if exact {
         LineSpacing {
             rule,
-            value: len(v, 1, MAX_PAGE_SIDE, clamped),
+            value: len(v, 1, MAX_PAGE_SIDE, rep),
         }
     } else {
         let c = v.min(i64::from(MAX_LINE_AUTO));
         if c != v {
-            *clamped += 1;
+            rep.clamped += 1;
         }
         LineSpacing {
             rule,
@@ -226,32 +309,59 @@ fn line_spacing(v: i64, rule: Option<&str>, clamped: &mut u32) -> LineSpacing {
     }
 }
 
-/// Разбирает `w:rPr`; вызывать сразу после `Start(rPr)`, читает до его `End`.
+/// Разбирает `w:rPr`; вызывать сразу после `Start(rPr)`, читает до его `End`. `theme` —
+/// шрифты темы для `w:rFonts/@w:*Theme`.
 ///
 /// # Errors
 /// [`XmlError`] чтения.
-pub fn read_rpr(reader: &mut XmlReader<'_>) -> Result<ParsedRPr, XmlError> {
+pub fn read_rpr(reader: &mut XmlReader<'_>, theme: &ThemeFonts) -> Result<ParsedRPr, XmlError> {
     let mut out = ParsedRPr::default();
     walk(reader, |depth, e| {
         if depth == 1 {
-            rpr_child(e, &mut out);
+            rpr_child(e, theme, &mut out);
         }
     })?;
     Ok(out)
 }
 
-fn rpr_child(e: &Element, out: &mut ParsedRPr) {
+/// Шрифт слота `rFonts`: тема главнее явного имени (17.3.2.26). `None` — слот не задан.
+fn font_slot(
+    e: &Element,
+    explicit: &str,
+    themed: &str,
+    theme: &ThemeFonts,
+    rep: &mut PropsReport,
+) -> Option<String> {
+    if let Some(t) = e.attr(W_NS, themed) {
+        let face = if t.starts_with("major") {
+            theme.major.as_ref()
+        } else if t.starts_with("minor") {
+            theme.minor.as_ref()
+        } else {
+            None
+        };
+        if face.is_none() {
+            rep.theme_missing += 1;
+        }
+        return face.cloned();
+    }
+    e.attr(W_NS, explicit)
+        .map(clean_font)
+        .filter(|n| !n.is_empty())
+}
+
+fn rpr_child(e: &Element, theme: &ThemeFonts, out: &mut ParsedRPr) {
     let r = &mut out.props;
+    let rep = &mut out.report;
     if e.is(W_NS, "rStyle") {
         out.style = val(e).map(str::to_owned);
     } else if e.is(W_NS, "rFonts") {
-        // Имя как в документе (ADR-0002 п. 4): ascii, затем hAnsi, затем cs. Темы шрифтов
-        // (`asciiTheme`) не раскрываются: без явного имени остаётся значение по умолчанию.
-        let name = ["ascii", "hAnsi", "cs", "eastAsia"]
-            .iter()
-            .find_map(|a| e.attr(W_NS, a))
-            .map(clean_font)
-            .filter(|n| !n.is_empty());
+        // Имя как в документе (ADR-0002 п. 4): слот hAnsi, затем ascii; `cs` и `eastAsia`
+        // (другие письменности) игнорируются.
+        let (mut a, mut b) = (PropsReport::default(), PropsReport::default());
+        let name = font_slot(e, "hAnsi", "hAnsiTheme", theme, &mut a)
+            .or_else(|| font_slot(e, "ascii", "asciiTheme", theme, &mut b));
+        rep.theme_missing += a.theme_missing.max(b.theme_missing);
         if name.is_some() {
             r.font = name;
         }
@@ -259,8 +369,22 @@ fn rpr_child(e: &Element, out: &mut ParsedRPr) {
         r.bold = Some(toggle(e));
     } else if e.is(W_NS, "i") {
         r.italic = Some(toggle(e));
-    } else if e.is(W_NS, "strike") || e.is(W_NS, "dstrike") {
-        r.strike = Some(toggle(e));
+    } else if e.is(W_NS, "strike") {
+        // `strike` и `dstrike` в модели — одно свойство; ложное значение не сбрасывает истинное.
+        if toggle(e) {
+            r.strike = Some(true);
+        } else if r.strike.is_none() {
+            r.strike = Some(false);
+        }
+    } else if e.is(W_NS, "dstrike") {
+        if toggle(e) {
+            r.strike = Some(true);
+        }
+    } else if e.is(W_NS, "caps") || e.is(W_NS, "smallCaps") {
+        // Нет в модели (ADR-0008, «Уточнения S1-11»).
+        if toggle(e) {
+            rep.dropped += 1;
+        }
     } else if e.is(W_NS, "u") {
         r.underline = match val(e) {
             Some("none") => Some(Underline::None),
@@ -286,14 +410,15 @@ fn rpr_child(e: &Element, out: &mut ParsedRPr) {
             _ => r.vert_align,
         };
     } else if e.is(W_NS, "sz") {
-        if let Some(v) = int(val(e)) {
+        if let Some(v) = int(val(e), rep) {
             let c = v.clamp(1, i64::from(MAX_SIZE));
             if c != v {
-                out.clamped += 1;
+                rep.clamped += 1;
             }
             r.size = u16::try_from(c).ok();
         }
     } else if e.is(W_NS, "color") {
+        // «auto» модель выразить не может (цвет — `RRGGBB`): не задаёт цвет (ADR-0008).
         r.color = match val(e) {
             Some("auto") => None,
             Some(c) if is_hex6(c) => Some(c.to_ascii_uppercase()),
@@ -311,12 +436,23 @@ fn is_hex6(s: &str) -> bool {
     s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// Строка из документа: управляющие символы → пробел, повторные пробелы схлопнуты, NFC.
+#[must_use]
+pub fn clean_text(s: &str) -> String {
+    let spaced: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    spaced
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .nfc()
+        .collect()
+}
+
 fn clean_font(s: &str) -> String {
-    s.nfc()
-        .filter(|c| !c.is_control())
-        .collect::<String>()
-        .trim()
-        .to_owned()
+    clean_text(s)
 }
 
 fn highlight(s: &str) -> Option<Highlight> {
