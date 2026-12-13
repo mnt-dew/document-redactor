@@ -167,7 +167,7 @@ fn docm_is_unsupported() {
 }
 
 #[test]
-fn template_is_unsupported() {
+fn template_accepted_macro_template_rejected() {
     let ct = CT_XML.replace("document.main+xml", "template.main+xml");
     let bytes = zip(&[
         ("[Content_Types].xml", ct.as_bytes()),
@@ -177,10 +177,22 @@ fn template_is_unsupported() {
         ),
         ("word/document.xml", DOC.as_bytes()),
     ]);
-    let Err(e) = open(&bytes) else { panic!() };
+    assert!(open(&bytes).is_ok());
+    let ct = CT_XML.replace(
+        "wordprocessingml.document.main+xml",
+        "wordprocessingml.template.macroEnabledTemplate.main+xml",
+    );
+    let bytes = zip(&[
+        ("[Content_Types].xml", ct.as_bytes()),
+        (
+            "_rels/.rels",
+            root_rels(REL_OFFICE_DOCUMENT, "word/document.xml").as_bytes(),
+        ),
+        ("word/document.xml", DOC.as_bytes()),
+    ]);
     assert_eq!(
-        e,
-        DocxError::Unsupported(UnsupportedFormat::NotWordDocument)
+        open(&bytes).err(),
+        Some(DocxError::Unsupported(UnsupportedFormat::MacroEnabled))
     );
 }
 
@@ -414,4 +426,105 @@ fn truncated_and_mutated_files_do_not_panic() {
         let _ = open(&x);
         x[i] = old;
     }
+}
+
+fn docx_with(ct: &str, rels: &str, extra: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut v: Vec<(&str, &[u8])> = vec![
+        ("[Content_Types].xml", ct.as_bytes()),
+        ("_rels/.rels", rels.as_bytes()),
+        ("word/document.xml", DOC.as_bytes()),
+    ];
+    v.extend_from_slice(extra);
+    zip(&v)
+}
+
+#[test]
+fn percent_encoded_names_compare_equal() {
+    let rels = root_rels(REL_OFFICE_DOCUMENT, "word/document.xml");
+    // `%64` = `d`: две записи — одна часть.
+    let b = docx_with(CT_XML, &rels, &[("word/%64ocument.xml", b"x")]);
+    assert!(matches!(
+        open(&b),
+        Err(DocxError::Opc {
+            problem: OpcProblem::DuplicatePart,
+            ..
+        })
+    ));
+    // Override с пробелом в имени и цель связи с %20
+    let ct = CT_XML.replace(
+        "</Types>",
+        "<Override PartName=\"/word/a%20b.xml\" ContentType=\"text/x-a\"/></Types>",
+    );
+    let b = docx_with(&ct, &rels, &[("word/a b.xml", b"x")]);
+    let p = open(&b).unwrap();
+    assert_eq!(p.content_type("word/a b.xml"), Some("text/x-a"));
+    assert_eq!(p.content_type("/word/a%20b.xml"), Some("text/x-a"));
+    // цель в связи с %-кодированием находит часть
+    let b = word_docx();
+    let mut p = open(&b).unwrap();
+    let r = p.relationships("word/document.xml").unwrap();
+    assert_eq!(
+        r[1].target,
+        Target::Internal("word/media/image 1.png".into())
+    );
+    // двойное кодирование не раскрывается дважды
+    assert_ne!(
+        p.has_part("word/media/image%25201.png"),
+        p.has_part("word/media/image 1.png")
+    );
+}
+
+#[test]
+fn bad_non_main_relationships_are_skipped_with_warning() {
+    let rels = root_rels(REL_OFFICE_DOCUMENT, "word/document.xml").replace(
+        "</Relationships>",
+        "<Relationship Id=\"rId9\" Type=\"urn:x\" Target=\"../../../x\"/><Relationship Id=\"rId8\" Type=\"urn:x\" Target=\"a.xml\" TargetMode=\"Weird\"/><Relationship Type=\"urn:x\" Target=\"a\"/></Relationships>",
+    );
+    let b = docx_with(CT_XML, &rels, &[]);
+    let p = open(&b).unwrap();
+    assert_eq!(p.warnings().len(), 3);
+    assert_eq!(p.warnings()[0].code, "relationshipSkipped");
+    // а связь officeDocument — строго
+    let rels = root_rels(REL_OFFICE_DOCUMENT, "word/document.xml")
+        .replace("Target=", "TargetMode=\"Weird\" Target=");
+    assert!(open(&docx_with(CT_XML, &rels, &[])).is_err());
+}
+
+#[test]
+fn content_types_duplicates_and_case() {
+    let rels = root_rels(REL_OFFICE_DOCUMENT, "word/document.xml");
+    let dup_default = CT_XML.replace(
+        "</Types>",
+        "<Default Extension=\"XML\" ContentType=\"a/b\"/></Types>",
+    );
+    assert!(open(&docx_with(&dup_default, &rels, &[])).is_err());
+    let dup_override = CT_XML.replace(
+        "</Types>",
+        "<Override PartName=\"/WORD/document.xml\" ContentType=\"a/b\"/></Types>",
+    );
+    assert!(open(&docx_with(&dup_override, &rels, &[])).is_err());
+    let upper = CT_XML.replace(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+        "Application/VND.openxmlformats-officedocument.wordprocessingml.Document.main+xml",
+    );
+    assert!(open(&docx_with(&upper, &rels, &[])).is_ok());
+}
+
+#[test]
+fn unsupported_encoding_is_unsupported_format() {
+    let rels = root_rels(REL_OFFICE_DOCUMENT, "word/document.xml");
+    let ct = format!(
+        "<?xml version=\"1.0\" encoding=\"windows-1251\"?>{}",
+        CT_XML.split_once("?>").unwrap().1
+    );
+    let b = docx_with(&ct, &rels, &[]);
+    let e = open(&b).err().unwrap();
+    assert_eq!(e, DocxError::Unsupported(UnsupportedFormat::Encoding));
+    assert_eq!(e.code(), "unsupported_format");
+}
+
+#[test]
+fn ole_message_does_not_force_save_as() {
+    let msg = UnsupportedFormat::OleContainer.message();
+    assert!(msg.contains("пароль") && msg.contains(".doc"));
 }

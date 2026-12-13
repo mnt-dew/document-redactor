@@ -12,7 +12,7 @@ pub mod opc;
 pub mod xml;
 
 pub use error::{DocxError, OpcProblem, UnsupportedFormat, XmlError};
-pub use opc::{Package, Relationship, Target};
+pub use opc::{OpcWarning, Package, Relationship, Target};
 
 /// Имя модуля ядра (каталог в `crates/`).
 pub const MODULE_NAME: &str = "io_docx";

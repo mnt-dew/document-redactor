@@ -100,9 +100,8 @@ impl UnsupportedFormat {
     pub fn message(&self) -> &'static str {
         match self {
             Self::OleContainer => {
-                "Файл не является документом DOCX: он зашифрован паролем или сохранён в старом \
-                 формате .doc. Снимите пароль или сохраните документ в Word как .docx и откройте \
-                 снова."
+                "Файл зашифрован паролем или сохранён в старом формате .doc и не может быть \
+                 открыт как DOCX. Снимите пароль в Word либо преобразуйте документ в .docx."
             }
             Self::MacroEnabled => {
                 "Документы с макросами (.docm) не поддерживаются. Сохраните документ в Word как \
@@ -174,6 +173,9 @@ impl DocxError {
     }
 
     pub(crate) fn xml(error: XmlError, part: &str) -> Self {
+        if error == XmlError::UnsupportedEncoding {
+            return Self::Unsupported(UnsupportedFormat::Encoding);
+        }
         Self::Xml {
             error,
             part: Some(part.to_string()),

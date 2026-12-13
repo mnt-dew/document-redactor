@@ -93,7 +93,7 @@ IO-1: импорт учитывает и автонумерацию Word (`numbe
 | встроенные шрифты `fontTable` | не читаются, `unknownContentDropped` |
 | прочие неизвестные элементы с содержимым | отбрасываются, `unknownContentDropped` (opaque-блоков нет) |
 | служебное без видимого эффекта: `w:rsid*`, `w:proofErr`, `w:lastRenderedPageBreak`, `w:lang`, `w:noProof`, `w:webHidden`, `docProps/*`, чужие `customXml/*`, `settings.xml` (кроме `defaultTabStop`, `evenAndOddHeaders`, `footnotePr`, `compat`) | игнорируется без предупреждения |
-| `vbaProject` | не читается никогда; `.docm` и зашифрованный DOCX (OLE) — `unsupported_format` |
+| `vbaProject` | не читается никогда; `.docm`, `.dotm` и зашифрованный DOCX (OLE) — `unsupported_format`; шаблон `.dotx` (`…template.main+xml`) принимается как документ (решение S1-10) |
 | Strict OOXML (`purl.oclc.org`) | поддерживается сопоставлением URI пространств имён, `strictOoxml` |
 
 ### 5. Экспорт

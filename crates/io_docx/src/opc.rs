@@ -12,7 +12,7 @@
 use crate::error::{DocxError, OpcProblem, UnsupportedFormat};
 use crate::xml::{Element, XmlEvent, XmlReader, decode_xml, map_strict};
 use rdk_model::container::{Limits, SafeZip};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 
 const CT_NS: &str = "http://schemas.openxmlformats.org/package/2006/content-types";
@@ -23,6 +23,9 @@ pub const REL_OFFICE_DOCUMENT: &str =
 /// Тип содержимого основной части документа Word.
 pub const CT_WORD_MAIN: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+/// Тип содержимого основной части шаблона Word (`.dotx`).
+pub const CT_WORD_TEMPLATE_MAIN: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml";
 
 /// Сигнатура OLE/CFB (зашифрованный OOXML, `.doc`).
 const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
@@ -30,12 +33,21 @@ const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 const CONTENT_TYPES: &str = "[Content_Types].xml";
 const ROOT_RELS: &str = "_rels/.rels";
 
-/// Ключ имени части: NFC, нижний регистр, без ведущего `/`.
-fn key(name: &str) -> String {
+/// Ключ уже раскрытого имени: NFC, нижний регистр, без ведущего `/`.
+fn key_decoded(name: &str) -> String {
     name.trim_start_matches('/')
         .nfc()
         .collect::<String>()
         .to_lowercase()
+}
+
+/// Ключ имени части: percent-кодирование раскрывается (`%64` = `d`; закрывает ограничение (2)
+/// ADR-0005 для имён записей, `Override` и целей связей); недопустимое кодирование — имя как есть.
+fn key(name: &str) -> String {
+    match percent_decode(name) {
+        Some(d) => key_decoded(&d),
+        None => key_decoded(name),
+    }
 }
 
 /// Цель связи.
@@ -64,6 +76,15 @@ struct ContentTypes {
     overrides: HashMap<String, String>,
 }
 
+/// Предупреждение при чтении пакета (в `ImportWarning` превращается на уровне импорта).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpcWarning {
+    /// Код (`relationshipSkipped`: некорректная связь, не относящаяся к основной части).
+    pub code: &'static str,
+    /// Часть со связями.
+    pub part: String,
+}
+
 /// Открытый пакет DOCX.
 pub struct Package<'a> {
     zip: SafeZip<'a>,
@@ -73,6 +94,7 @@ pub struct Package<'a> {
     main: String,
     strict: bool,
     removed: u32,
+    warnings: Vec<OpcWarning>,
 }
 
 impl<'a> Package<'a> {
@@ -103,6 +125,7 @@ impl<'a> Package<'a> {
             main: String::new(),
             strict: false,
             removed: 0,
+            warnings: Vec::new(),
         };
         pkg.types = pkg.read_content_types()?;
         let rels = pkg.read_relationships_file(ROOT_RELS, "")?;
@@ -123,8 +146,10 @@ impl<'a> Package<'a> {
         let ct = pkg
             .content_type(main_name)
             .ok_or_else(|| DocxError::opc(OpcProblem::NoContentType, main_name))?;
-        if ct != CT_WORD_MAIN {
-            let kind = if ct.contains("macroEnabled") {
+        // Документ и шаблон (`.dotx`) принимаются; макросы (`.docm`, `.dotm`) — нет (ADR-0008).
+        let ct_l = ct.to_ascii_lowercase();
+        if ct_l != CT_WORD_MAIN && ct_l != CT_WORD_TEMPLATE_MAIN {
+            let kind = if ct_l.contains("macroenabled") {
                 UnsupportedFormat::MacroEnabled
             } else {
                 UnsupportedFormat::NotWordDocument
@@ -150,6 +175,12 @@ impl<'a> Package<'a> {
     #[must_use]
     pub fn invalid_chars_removed(&self) -> u32 {
         self.removed
+    }
+
+    /// Предупреждения чтения пакета.
+    #[must_use]
+    pub fn warnings(&self) -> &[OpcWarning] {
+        &self.warnings
     }
 
     /// Есть ли часть (без учёта регистра и формы Unicode).
@@ -246,7 +277,13 @@ impl<'a> Package<'a> {
                         (2, "Default") if el.name.ns == CT_NS => {
                             let ext = el.attr("", "Extension").ok_or_else(bad)?;
                             let t = el.attr("", "ContentType").ok_or_else(bad)?;
-                            ct.defaults.insert(ext.to_lowercase(), t.to_string());
+                            if ct
+                                .defaults
+                                .insert(ext.to_lowercase(), t.to_string())
+                                .is_some()
+                            {
+                                return Err(bad());
+                            }
                         }
                         (2, "Override") if el.name.ns == CT_NS => {
                             let p = el.attr("", "PartName").ok_or_else(bad)?;
@@ -254,7 +291,9 @@ impl<'a> Package<'a> {
                             if !p.starts_with('/') {
                                 return Err(DocxError::opc(OpcProblem::BadPartName, CONTENT_TYPES));
                             }
-                            ct.overrides.insert(key(p), t.to_string());
+                            if ct.overrides.insert(key(p), t.to_string()).is_some() {
+                                return Err(bad());
+                            }
                         }
                         _ => return Err(bad()),
                     }
@@ -280,6 +319,7 @@ impl<'a> Package<'a> {
         let text = self.read_xml_part(&actual)?;
         let mut rd = XmlReader::new(&text);
         let mut out: Vec<Relationship> = Vec::new();
+        let mut ids: HashSet<String> = HashSet::new();
         let mut depth = 0usize;
         let bad = || DocxError::opc(OpcProblem::BadStructure, &actual);
         while let Some(ev) = rd.next_event().map_err(|e| DocxError::xml(e, &actual))? {
@@ -289,8 +329,10 @@ impl<'a> Package<'a> {
                     match (depth, el.name.local.as_str()) {
                         (1, "Relationships") if el.name.ns == RELS_NS => {}
                         (2, "Relationship") if el.name.ns == RELS_NS => {
-                            let rel = self.relationship(&el, base_dir, &actual)?;
-                            if out.iter().any(|r| r.id == rel.id) {
+                            let Some(rel) = self.relationship(&el, base_dir, &actual)? else {
+                                continue;
+                            };
+                            if !ids.insert(rel.id.clone()) {
                                 return Err(DocxError::opc(
                                     OpcProblem::DuplicateRelationshipId,
                                     &actual,
@@ -313,7 +355,31 @@ impl<'a> Package<'a> {
         Ok(out)
     }
 
+    /// Разбирает одну связь. Строго — только `officeDocument` (без неё документа нет);
+    /// прочие некорректные связи пропускаются с предупреждением (ADR-0008).
     fn relationship(
+        &mut self,
+        el: &Element,
+        base_dir: &str,
+        part: &str,
+    ) -> Result<Option<Relationship>, DocxError> {
+        let ty = el.attr("", "Type").map(map_strict);
+        let is_main = ty.as_ref().is_some_and(|(t, _)| t == REL_OFFICE_DOCUMENT);
+        let parsed = self.relationship_strict(el, base_dir, part);
+        match parsed {
+            Ok(rel) => Ok(Some(rel)),
+            Err(e) if is_main => Err(e),
+            Err(_) => {
+                self.warnings.push(OpcWarning {
+                    code: "relationshipSkipped",
+                    part: part.to_string(),
+                });
+                Ok(None)
+            }
+        }
+    }
+
+    fn relationship_strict(
         &mut self,
         el: &Element,
         base_dir: &str,
@@ -324,7 +390,6 @@ impl<'a> Package<'a> {
         let ty = el.attr("", "Type").ok_or_else(bad)?;
         let target = el.attr("", "Target").ok_or_else(bad)?;
         let (ty, strict) = map_strict(ty);
-        self.strict |= strict;
         let external = match el.attr("", "TargetMode") {
             None | Some("Internal") => false,
             Some("External") => true,
@@ -336,9 +401,14 @@ impl<'a> Package<'a> {
             let resolved = resolve_target(base_dir, target)
                 .ok_or_else(|| DocxError::opc(OpcProblem::BadPartName, part))?;
             // Если часть есть — имя как в архиве, иначе нормализованный путь.
-            let name = self.index.get(&key(&resolved)).cloned().unwrap_or(resolved);
+            let name = self
+                .index
+                .get(&key_decoded(&resolved))
+                .cloned()
+                .unwrap_or(resolved);
             Target::Internal(name)
         };
+        self.strict |= strict;
         Ok(Relationship {
             id,
             rel_type: ty.into_owned(),

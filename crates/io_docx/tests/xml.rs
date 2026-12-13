@@ -193,3 +193,113 @@ fn error_codes() {
         "unsupported_format"
     );
 }
+
+#[test]
+fn xmlns_attack_is_rejected_fast() {
+    let t = std::time::Instant::now();
+    // 100 000 объявлений в одном элементе.
+    let decls: String = (0..100_000)
+        .map(|i| format!(" xmlns:p{i}=\"u{i}\""))
+        .collect();
+    assert_eq!(
+        events(&format!("<a{decls}/>")),
+        Err(XmlError::TooManyAttributes)
+    );
+    // Вложенные элементы с 128 объявлениями каждый: суммарный стек ограничен.
+    let d: String = (0..128).map(|i| format!(" xmlns:p{i}=\"u\"")).collect();
+    let nested: String = (0..64).map(|_| format!("<a{d}>")).collect();
+    assert_eq!(events(&nested), Err(XmlError::TooManyAttributes));
+    // 300 000 элементов под одним корнем с объявлениями на корне.
+    let body = "<b p0:x=\"1\"/>".repeat(300_000);
+    let doc = format!("<a{d}>{body}</a>");
+    assert!(events(&doc).is_ok());
+    assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
+}
+
+#[test]
+fn text_limit_covers_whole_node_across_references() {
+    let one = format!("<a>x{}</a>", "&amp;".repeat(10));
+    assert_eq!(events(&one).unwrap().len(), 3);
+    let big = format!("<a>{}</a>", "&amp;".repeat(4 * 1024 * 1024 + 1));
+    assert_eq!(events(&big), Err(XmlError::TextTooLong));
+    let ok = format!("<a>{}</a>", "&amp;".repeat(4 * 1024 * 1024));
+    assert!(events(&ok).is_ok());
+    // CDATA + текст + ссылки склеиваются в один узел
+    let ev = events("<a>1<![CDATA[2]]>&#51;4</a>").unwrap();
+    assert_eq!(ev[1], XmlEvent::Text("1234".into()));
+}
+
+#[test]
+fn lookup_prefix_reports_in_scope_uri() {
+    let mut r = XmlReader::new(
+        r#"<a xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main" xmlns="urn:d"><b xmlns:w="urn:inner"><c/></b><d/></a>"#,
+    );
+    assert_eq!(r.lookup_prefix("w"), None);
+    r.next_event().unwrap(); // <a>
+    assert_eq!(r.lookup_prefix("w"), Some(W));
+    assert_eq!(r.lookup_prefix(""), Some("urn:d"));
+    assert!(r.lookup_prefix("q").is_none());
+    r.next_event().unwrap(); // <b>
+    assert_eq!(r.lookup_prefix("w"), Some("urn:inner"));
+    r.next_event().unwrap(); // <c>
+    r.next_event().unwrap(); // </c>
+    r.next_event().unwrap(); // </b>
+    assert_eq!(r.lookup_prefix("w"), Some(W));
+    assert_eq!(
+        r.lookup_prefix("xml"),
+        Some("http://www.w3.org/XML/1998/namespace")
+    );
+}
+
+#[test]
+fn strict_exceptions() {
+    let t = |s: &str| map_strict(s).0.into_owned();
+    assert_eq!(
+        t("http://purl.oclc.org/ooxml/officeDocument/extendedProperties"),
+        "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"
+    );
+    assert_eq!(
+        t("http://purl.oclc.org/ooxml/officeDocument/customProperties"),
+        "http://schemas.openxmlformats.org/officeDocument/2006/custom-properties"
+    );
+    assert_eq!(
+        t("http://purl.oclc.org/ooxml/officeDocument/relationships/extendedProperties"),
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties"
+    );
+    assert_eq!(
+        t("http://purl.oclc.org/ooxml/officeDocument/relationships/customProperties"),
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties"
+    );
+    assert_eq!(
+        t("http://purl.oclc.org/ooxml/officeDocument/relationships/customXml"),
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml"
+    );
+    assert_eq!(
+        t("http://purl.oclc.org/ooxml/officeDocument/math"),
+        "http://schemas.openxmlformats.org/officeDocument/2006/math"
+    );
+}
+
+#[test]
+fn namespace_declaration_errors() {
+    assert_eq!(events(r#"<a xmlns:p=""/>"#), Err(XmlError::Malformed));
+    assert_eq!(
+        events(r#"<a xmlns:xml="urn:x"/>"#),
+        Err(XmlError::Malformed)
+    );
+    assert_eq!(
+        events(r#"<a xmlns:xmlns="urn:x"/>"#),
+        Err(XmlError::Malformed)
+    );
+    assert_eq!(
+        events(r#"<a xmlns:q="http://www.w3.org/XML/1998/namespace"/>"#),
+        Err(XmlError::Malformed)
+    );
+    assert!(events(r#"<a xmlns:xml="http://www.w3.org/XML/1998/namespace" xmlns=""/>"#).is_ok());
+    // два префикса одного URI — повторный атрибут
+    assert_eq!(
+        events(r#"<a xmlns:p="u" xmlns:q="u" p:x="1" q:x="2"/>"#),
+        Err(XmlError::Malformed)
+    );
+    assert!(events(r#"<a xmlns:p="u" xmlns:q="v" p:x="1" q:x="2"/>"#).is_ok());
+}

@@ -14,6 +14,7 @@ use crate::error::XmlError;
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 /// Наибольшая глубина вложенности элементов (ADR-0005 п. 4).
 pub const MAX_DEPTH: usize = 256;
@@ -23,10 +24,34 @@ pub const MAX_ATTRIBUTES: usize = 128;
 pub const MAX_ATTR_LEN: usize = 64 * 1024;
 /// Наибольшая длина текстового узла, байт.
 pub const MAX_TEXT_LEN: usize = 4 * 1024 * 1024;
+/// Наибольшая длина URI пространства имён, байт.
+pub const MAX_NS_URI_LEN: usize = 1024;
+/// Наибольшее число одновременно действующих объявлений `xmlns` (по всей глубине).
+pub const MAX_LIVE_BINDINGS: usize = 4096;
 
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 const STRICT_PREFIX: &str = "http://purl.oclc.org/ooxml/";
 const TRANSITIONAL_PREFIX: &str = "http://schemas.openxmlformats.org/";
+
+/// Исключения из общего правила: у Transitional другое написание (дефис вместо camelCase).
+const STRICT_EXCEPTIONS: &[(&str, &str)] = &[
+    (
+        "officeDocument/extendedProperties",
+        "officeDocument/2006/extended-properties",
+    ),
+    (
+        "officeDocument/customProperties",
+        "officeDocument/2006/custom-properties",
+    ),
+    (
+        "officeDocument/relationships/extendedProperties",
+        "officeDocument/2006/relationships/extended-properties",
+    ),
+    (
+        "officeDocument/relationships/customProperties",
+        "officeDocument/2006/relationships/custom-properties",
+    ),
+];
 
 /// Переводит URI Strict OOXML в Transitional; для прочих — без изменений.
 ///
@@ -35,6 +60,16 @@ const TRANSITIONAL_PREFIX: &str = "http://schemas.openxmlformats.org/";
 /// Возвращает признак, что URI был Strict.
 #[must_use]
 pub fn map_strict(uri: &str) -> (Cow<'_, str>, bool) {
+    if let Some(rest) = uri.strip_prefix(STRICT_PREFIX) {
+        for (strict, transitional) in STRICT_EXCEPTIONS {
+            if rest == *strict {
+                return (
+                    Cow::Owned(format!("{TRANSITIONAL_PREFIX}{transitional}")),
+                    true,
+                );
+            }
+        }
+    }
     if let Some(rest) = uri.strip_prefix(STRICT_PREFIX)
         && let Some((area, tail)) = rest.split_once('/')
         && !area.is_empty()
@@ -100,7 +135,7 @@ fn is_xml_char(c: char) -> bool {
 }
 
 /// Имя с пространством имён (URI уже переведён из Strict в Transitional).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct QName {
     /// URI пространства имён; пустая строка — без пространства.
     pub ns: String,
@@ -157,11 +192,16 @@ pub enum XmlEvent {
 /// Потоковый безопасный читатель XML.
 pub struct XmlReader<'a> {
     reader: Reader<&'a [u8]>,
-    /// Для каждого открытого элемента: сколько объявлений `xmlns` он внёс.
-    scopes: Vec<usize>,
-    /// Стек объявлений (префикс, URI после перевода Strict).
-    bindings: Vec<(String, String)>,
+    /// Для каждого открытого элемента: префиксы, объявленные им (снимаются при закрытии).
+    scopes: Vec<Vec<String>>,
+    /// Действующие объявления: префикс → стек URI (после перевода Strict). Поиск O(1).
+    bindings: HashMap<String, Vec<String>>,
+    /// Всего действующих объявлений (ограничено `MAX_LIVE_BINDINGS`).
+    live_bindings: usize,
     pending_end: bool,
+    /// Событие, прочитанное сразу после накопленного текста.
+    held: Option<XmlEvent>,
+    text_buf: String,
     root_closed: bool,
     root_seen: bool,
     strict: bool,
@@ -180,8 +220,11 @@ impl<'a> XmlReader<'a> {
         Self {
             reader,
             scopes: Vec::new(),
-            bindings: Vec::new(),
+            bindings: HashMap::new(),
+            live_bindings: 0,
             pending_end: false,
+            held: None,
+            text_buf: String::new(),
             root_closed: false,
             root_seen: false,
             strict: false,
@@ -207,11 +250,48 @@ impl<'a> XmlReader<'a> {
         self.scopes.len()
     }
 
-    /// Следующее событие; `Ok(None)` — конец документа (корневой элемент закрыт).
+    /// URI пространства имён, действующий для префикса в текущей позиции (для `mc:Ignorable`,
+    /// где префиксы перечислены в значении атрибута). `""` — пространство по умолчанию.
+    #[must_use]
+    pub fn lookup_prefix(&self, prefix: &str) -> Option<&str> {
+        if prefix == "xml" {
+            return Some(XML_NS);
+        }
+        self.bindings
+            .get(prefix)
+            .and_then(|v| v.last())
+            .map(String::as_str)
+    }
+
+    /// Следующее событие; `Ok(None)` — конец документа (корневой элемент закрыт). Текст между
+    /// элементами отдаётся одним событием (сущности и CDATA склеены), лимит — на весь узел.
     ///
     /// # Errors
     /// См. [`XmlError`].
     pub fn next_event(&mut self) -> Result<Option<XmlEvent>, XmlError> {
+        if let Some(ev) = self.held.take() {
+            return Ok(Some(ev));
+        }
+        loop {
+            match self.raw_event()? {
+                Some(XmlEvent::Text(t)) => {
+                    if self.text_buf.len().saturating_add(t.len()) > MAX_TEXT_LEN {
+                        return Err(XmlError::TextTooLong);
+                    }
+                    self.text_buf.push_str(&t);
+                }
+                other => {
+                    if self.text_buf.is_empty() {
+                        return Ok(other);
+                    }
+                    self.held = other;
+                    return Ok(Some(XmlEvent::Text(std::mem::take(&mut self.text_buf))));
+                }
+            }
+        }
+    }
+
+    fn raw_event(&mut self) -> Result<Option<XmlEvent>, XmlError> {
         if self.pending_end {
             self.pending_end = false;
             return Ok(Some(self.close()));
@@ -223,21 +303,26 @@ impl<'a> XmlReader<'a> {
                 Event::Empty(e) => return self.open(&e, true).map(Some),
                 Event::End(_) => return Ok(Some(self.close())),
                 Event::Text(t) => {
-                    let s = normalize_eol(&t);
                     if self.scopes.is_empty() {
-                        if !s.trim_matches([' ', '\t', '\r', '\n']).is_empty() {
+                        if !t.trim_matches([' ', '\t', '\r', '\n']).is_empty() {
                             return Err(XmlError::Malformed);
                         }
                         continue;
                     }
-                    return self.text(&s).map(Some);
+                    // Лимит — до копирования.
+                    if t.len() > MAX_TEXT_LEN {
+                        return Err(XmlError::TextTooLong);
+                    }
+                    return Ok(Some(self.text(&normalize_eol(&t))));
                 }
                 Event::CData(c) => {
                     if self.scopes.is_empty() {
                         return Err(XmlError::Malformed);
                     }
-                    let s = normalize_eol(&c);
-                    return self.text(&s).map(Some);
+                    if c.len() > MAX_TEXT_LEN {
+                        return Err(XmlError::TextTooLong);
+                    }
+                    return Ok(Some(self.text(&normalize_eol(&c))));
                 }
                 Event::GeneralRef(r) => {
                     if self.scopes.is_empty() {
@@ -272,19 +357,23 @@ impl<'a> XmlReader<'a> {
         }
     }
 
-    fn text(&mut self, s: &str) -> Result<XmlEvent, XmlError> {
-        if s.len() > MAX_TEXT_LEN {
-            return Err(XmlError::TextTooLong);
-        }
+    fn text(&mut self, s: &str) -> XmlEvent {
         let (clean, n) = strip_invalid(s);
         self.removed = self.removed.saturating_add(n);
-        Ok(XmlEvent::Text(clean))
+        XmlEvent::Text(clean)
     }
 
     fn close(&mut self) -> XmlEvent {
-        if let Some(n) = self.scopes.pop() {
-            let keep = self.bindings.len().saturating_sub(n);
-            self.bindings.truncate(keep);
+        if let Some(prefixes) = self.scopes.pop() {
+            for p in prefixes {
+                if let Some(stack) = self.bindings.get_mut(&p) {
+                    stack.pop();
+                    if stack.is_empty() {
+                        self.bindings.remove(&p);
+                    }
+                }
+                self.live_bindings = self.live_bindings.saturating_sub(1);
+            }
         }
         if self.scopes.is_empty() {
             self.root_closed = true;
@@ -299,15 +388,10 @@ impl<'a> XmlReader<'a> {
         if prefix.is_empty() && is_attr {
             return Ok(String::new());
         }
-        for (p, uri) in self.bindings.iter().rev() {
-            if p == prefix {
-                return Ok(uri.clone());
-            }
-        }
-        if prefix.is_empty() {
-            Ok(String::new())
-        } else {
-            Err(XmlError::UnboundPrefix)
+        match self.bindings.get(prefix).and_then(|v| v.last()) {
+            Some(uri) => Ok(uri.clone()),
+            None if prefix.is_empty() => Ok(String::new()),
+            None => Err(XmlError::UnboundPrefix),
         }
     }
 
@@ -320,7 +404,8 @@ impl<'a> XmlReader<'a> {
         }
         self.root_seen = true;
         let mut raw: Vec<(String, String)> = Vec::new();
-        let mut declared = 0usize;
+        let mut declared: Vec<String> = Vec::new();
+        // Объявления `xmlns` входят в тот же лимит, что и атрибуты.
         let mut count = 0usize;
         for a in e.attributes() {
             let a = a.map_err(|_| XmlError::Malformed)?;
@@ -328,30 +413,55 @@ impl<'a> XmlReader<'a> {
             if a.value.len() > MAX_ATTR_LEN {
                 return Err(XmlError::AttributeTooLong);
             }
+            count += 1;
+            if count > MAX_ATTRIBUTES {
+                return Err(XmlError::TooManyAttributes);
+            }
             let (value, n) = unescape_attr(&a.value)?;
             self.removed = self.removed.saturating_add(n);
             if key == "xmlns" || key.starts_with("xmlns:") {
                 let prefix = key.strip_prefix("xmlns:").unwrap_or("");
-                let (uri, strict) = map_strict(&value);
-                self.strict |= strict;
-                self.bindings.push((prefix.to_string(), uri.into_owned()));
-                declared += 1;
-            } else {
-                count += 1;
-                if count > MAX_ATTRIBUTES {
+                if value.len() > MAX_NS_URI_LEN {
+                    return Err(XmlError::AttributeTooLong);
+                }
+                // `xmlns:p=""` недопустимо (Namespaces in XML 1.0); `xml` и `xmlns` защищены.
+                if (!prefix.is_empty() && value.is_empty())
+                    || prefix == "xmlns"
+                    || (prefix == "xml" && value != XML_NS)
+                    || (prefix != "xml" && value == XML_NS)
+                    || declared.iter().any(|p| p == prefix)
+                {
+                    return Err(XmlError::Malformed);
+                }
+                if self.live_bindings >= MAX_LIVE_BINDINGS {
                     return Err(XmlError::TooManyAttributes);
                 }
+                if prefix == "xml" {
+                    continue;
+                }
+                let (uri, strict) = map_strict(&value);
+                self.strict |= strict;
+                self.bindings
+                    .entry(prefix.to_string())
+                    .or_default()
+                    .push(uri.into_owned());
+                self.live_bindings += 1;
+                declared.push(prefix.to_string());
+            } else {
                 raw.push((key.to_string(), value));
             }
         }
         let qn: String = e.name().as_ref().to_string();
         let name = self.split(&qn, false)?;
-        let mut attrs = Vec::with_capacity(raw.len());
+        let mut attrs: Vec<Attr> = Vec::with_capacity(raw.len());
+        let mut seen: HashSet<QName> = HashSet::with_capacity(raw.len());
         for (k, v) in raw {
-            attrs.push(Attr {
-                name: self.split(&k, true)?,
-                value: v,
-            });
+            let name = self.split(&k, true)?;
+            // Разные префиксы одного URI — один и тот же атрибут.
+            if !seen.insert(name.clone()) {
+                return Err(XmlError::Malformed);
+            }
+            attrs.push(Attr { name, value: v });
         }
         self.scopes.push(declared);
         self.pending_end = empty;
