@@ -534,7 +534,7 @@ mod garbage {
     prop_compose! {
         fn style()(
             ty in pick(&["paragraph", "character", "numbering", "table", "x"]),
-            sid in pick(&["a", "b", "c", "", "e\u{301}", "x  y", "point", "a4", "\u{1}"]),
+            sid in pick(&["a", "b", "c", "", "e\u{301}", "x  y", "point", "a4", "a&#9;b", "&#xA;"]),
             name in pick(&["Пункт", "Normal", "  Пункт ", "Подпункт", "", "Заголовок   раздела", "q"]),
             based in pick(&["a", "b", "c", "zz", "point", ""]),
             left in any::<i64>(),
@@ -542,7 +542,7 @@ mod garbage {
             rule in pick(&["auto", "exact", "atLeast", "bad"]),
             sz in any::<i64>(),
             color in pick(&["auto", "1f497d", "zzz", "12345", "FFFFFF"]),
-            font in pick(&["Arial", "", "A\u{301}\u{2}b"]),
+            font in pick(&["Arial", "", "A\u{301}&#9;b"]),
         ) -> String {
             format!(
                 r#"<w:style w:type="{ty}" w:styleId="{sid}"><w:name w:val="{name}"/><w:basedOn w:val="{based}"/><w:pPr><w:numPr><w:numId w:val="{left}"/></w:numPr><w:ind w:left="{left}" w:hanging="{line}"/><w:spacing w:line="{line}" w:lineRule="{rule}" w:before="{sz}"/></w:pPr><w:rPr><w:sz w:val="{sz}"/><w:color w:val="{color}"/><w:rFonts w:ascii="{font}"/></w:rPr></w:style>"#
@@ -555,9 +555,25 @@ mod garbage {
         #[test]
         fn imported_profile_always_validates(styles in prop::collection::vec(style(), 0..12)) {
             let xml = styles_xml(&styles.concat());
-            if let Ok(s) = read_styles(&xml, &ThemeFonts::default()) {
-                prop_assert!(s.profile.validate().is_ok());
-            }
+            let s = read_styles(&xml, &ThemeFonts::default())
+                .map_err(|e| TestCaseError::fail(format!("{e:?}")))?;
+            prop_assert!(s.profile.validate().is_ok());
         }
     }
+}
+
+#[test]
+fn unresolved_theme_falls_back_to_explicit_name() {
+    let p = rpr_of(
+        r#"<w:rFonts w:hAnsiTheme="majorHAnsi" w:hAnsi="Arial"/>"#,
+        &ThemeFonts::default(),
+    );
+    assert_eq!(p.props.font.as_deref(), Some("Arial"));
+    assert_eq!(p.report.theme_missing, 1);
+    // Элементы темы чужого пространства имён не принимаются.
+    let bad = THEME_XML.replace(
+        "<a:latin typeface=\"Calibri\"/>",
+        "<x:latin xmlns:x=\"urn:x\" typeface=\"Zzz\"/>",
+    );
+    assert_eq!(read_theme_fonts(&bad).unwrap().minor, None);
 }

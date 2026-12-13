@@ -40,7 +40,9 @@ pub struct ThemeFonts {
 
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
-/// Читает шрифты темы из `word/theme/theme1.xml`.
+/// Читает шрифты темы из `word/theme/theme1.xml`. Часть ищется только по связи
+/// `/relationships/theme` от основной части; ошибка чтения означает «темы нет»
+/// (`ThemeFonts::default()` и предупреждение), а не провал импорта.
 ///
 /// # Errors
 /// [`XmlError`] чтения; корень не `a:theme` — `Malformed`.
@@ -52,7 +54,7 @@ pub fn read_theme_fonts(xml: &str) -> Result<ThemeFonts, XmlError> {
     }
     let mut out = ThemeFonts::default();
     // Путь локальных имён открытых элементов.
-    let mut path: Vec<String> = vec!["theme".to_owned()];
+    let mut path: Vec<(bool, String)> = vec![(true, "theme".to_owned())];
     while let Some(ev) = r.next_event()? {
         match ev {
             XmlEvent::Start(e) => {
@@ -62,15 +64,16 @@ pub fn read_theme_fonts(xml: &str) -> Result<ThemeFonts, XmlError> {
                         .map(clean_font)
                         .filter(|f| !f.is_empty());
                     let n = path.len();
-                    if path[n - 2] == "fontScheme" {
-                        match path[n - 1].as_str() {
+                    let (in_a, parent) = (&path[n - 1], &path[n - 2]);
+                    if parent.0 && parent.1 == "fontScheme" && in_a.0 {
+                        match in_a.1.as_str() {
                             "majorFont" => out.major = out.major.take().or(face),
                             "minorFont" => out.minor = out.minor.take().or(face),
                             _ => {}
                         }
                     }
                 }
-                path.push(e.name.local);
+                path.push((&*e.name.ns == A_NS, e.name.local));
             }
             XmlEvent::End => {
                 path.pop();
@@ -340,10 +343,11 @@ fn font_slot(
         } else {
             None
         };
-        if face.is_none() {
-            rep.theme_missing += 1;
+        if let Some(f) = face {
+            return Some(f.clone());
         }
-        return face.cloned();
+        // Тема не раскрылась: берём явное имя того же слота.
+        rep.theme_missing += 1;
     }
     e.attr(W_NS, explicit)
         .map(clean_font)
