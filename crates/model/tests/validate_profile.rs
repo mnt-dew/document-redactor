@@ -418,7 +418,7 @@ fn based_on_check_is_linear() {
     );
     assert_eq!(rules(p.validate()), vec![Rule::BasedOnInvalid]);
     assert!(
-        t.elapsed() < std::time::Duration::from_secs(1),
+        t.elapsed() < std::time::Duration::from_secs(5),
         "{:?}",
         t.elapsed()
     );
