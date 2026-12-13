@@ -13,6 +13,7 @@ pub mod container;
 pub mod document;
 pub mod ids;
 pub mod inline;
+pub mod numbering;
 pub mod props;
 pub mod style;
 pub mod validate;
