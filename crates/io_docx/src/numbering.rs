@@ -74,6 +74,9 @@ pub struct AutoNumber {
     pub suff: Suff,
     /// Свойства текста номера (`w:lvl/w:rPr`).
     pub run_props: Option<RunProps>,
+    /// Маркер маркированного списка (`w:numFmt w:val="bullet"`): `label` — символ маркера, номером
+    /// СЕ не является (ADR-0006 п. 5).
+    pub bullet: bool,
 }
 
 /// Вид предупреждения (в `ImportWarning` превращает слой импорта).
@@ -372,13 +375,6 @@ fn clamp_start(v: i64) -> u32 {
     u32::try_from(v.clamp(0, i64::from(MAX_COUNTER))).unwrap_or(0)
 }
 
-/// Пространство имён разметки совместимости.
-const MC_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-/// Расширения, которые мы понимаем в `mc:Choice/@Requires` (ADR-0008, `mc:AlternateContent`):
-/// основное пространство `w` и `w14` (Word 2010; для нумерации это `numFmt custom`, который
-/// отрисовывается как `decimal` с находкой `numberFormatUnsupported`).
-const UNDERSTOOD_NS: [&str; 2] = [W_NS, "http://schemas.microsoft.com/office/word/2010/wordml"];
-
 fn read_lvl(r: &mut XmlReader<'_>, theme: &ThemeFonts, cnt: &mut ReadCnt) -> Result<Lvl, XmlError> {
     let mut l = Lvl {
         start: 0,
@@ -396,62 +392,10 @@ fn read_lvl(r: &mut XmlReader<'_>, theme: &ThemeFonts, cnt: &mut ReadCnt) -> Res
             Some(XmlEvent::End) => return Ok(l),
             Some(XmlEvent::Text(_)) => {}
             Some(XmlEvent::Start(e)) => {
-                if e.is(MC_NS, "AlternateContent") {
-                    read_alternate(r, &mut l, theme, cnt)?;
+                if e.is(crate::mc::MC_NS, "AlternateContent") {
+                    crate::mc::read_alternate(r, |r, c| lvl_child(r, c, &mut l, theme, cnt))?;
                 } else {
                     lvl_child(r, &e, &mut l, theme, cnt)?;
-                }
-            }
-        }
-    }
-}
-
-/// `mc:AlternateContent` внутри `w:lvl`: первый `Choice`, все префиксы `Requires` которого
-/// понятны, иначе `Fallback`; потомки выбранной ветки читаются как прямые потомки `w:lvl`.
-fn read_alternate(
-    r: &mut XmlReader<'_>,
-    l: &mut Lvl,
-    theme: &ThemeFonts,
-    cnt: &mut ReadCnt,
-) -> Result<(), XmlError> {
-    let mut chosen = false;
-    loop {
-        match r.next_event()? {
-            None => return Err(XmlError::Malformed),
-            Some(XmlEvent::End) => return Ok(()),
-            Some(XmlEvent::Text(_)) => {}
-            Some(XmlEvent::Start(e)) => {
-                let take = if chosen {
-                    false
-                } else if e.is(MC_NS, "Choice") {
-                    let ok = e.attr("", "Requires").is_some_and(|req| {
-                        let mut any = false;
-                        let all = req.split_whitespace().all(|p| {
-                            any = true;
-                            r.lookup_prefix(p)
-                                .is_some_and(|u| UNDERSTOOD_NS.contains(&u))
-                        });
-                        any && all
-                    });
-                    chosen = ok;
-                    ok
-                } else if e.is(MC_NS, "Fallback") {
-                    chosen = true;
-                    true
-                } else {
-                    false
-                };
-                if take {
-                    loop {
-                        match r.next_event()? {
-                            None => return Err(XmlError::Malformed),
-                            Some(XmlEvent::End) => break,
-                            Some(XmlEvent::Text(_)) => {}
-                            Some(XmlEvent::Start(c)) => lvl_child(r, &c, l, theme, cnt)?,
-                        }
-                    }
-                } else {
-                    skip_subtree(r)?;
                 }
             }
         }
@@ -720,6 +664,7 @@ impl NumberingRenderer<'_> {
             ilvl: u8::try_from(ilvl).unwrap_or(0),
             suff: level.suff,
             run_props: level.run_props.clone(),
+            bullet: level.fmt == Fmt::Bullet,
         })
     }
 

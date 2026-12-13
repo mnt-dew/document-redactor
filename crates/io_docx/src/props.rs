@@ -11,8 +11,8 @@
 //! ECMA-376 (ADR-0008, «Уточнения S1-11»).
 
 use rdk_model::{
-    Emu, Highlight, LineRule, LineSpacing, MAX_PAGE_SIDE, ParagraphProps, RunProps, TextAlign,
-    Underline, VertAlign,
+    Emu, Highlight, LineRule, LineSpacing, MAX_PAGE_SIDE, Margins, Orientation, PageSetup,
+    ParagraphProps, RunProps, SectionBreak, TextAlign, Underline, VertAlign,
 };
 use unicode_normalization::UnicodeNormalization;
 
@@ -116,6 +116,118 @@ impl PropsReport {
     }
 }
 
+/// Параметры `w:sectPr` как в файле (твипы, до приведения к `PageSetup`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ParsedSect {
+    /// `w:pgSz/@w:w`.
+    pub width: Option<i64>,
+    /// `w:pgSz/@w:h`.
+    pub height: Option<i64>,
+    /// `w:pgSz/@w:orient="landscape"`.
+    pub landscape: bool,
+    /// `w:pgMar/@w:top`.
+    pub top: Option<i64>,
+    /// `w:pgMar/@w:right`.
+    pub right: Option<i64>,
+    /// `w:pgMar/@w:bottom`.
+    pub bottom: Option<i64>,
+    /// `w:pgMar/@w:left`.
+    pub left: Option<i64>,
+    /// `w:pgMar/@w:header`.
+    pub header: Option<i64>,
+    /// `w:pgMar/@w:footer`.
+    pub footer: Option<i64>,
+    /// `w:titlePg`.
+    pub title_page: bool,
+    /// `w:type`.
+    pub break_kind: SectionBreak,
+    /// Нечисловые значения (пропущены).
+    pub report: PropsReport,
+}
+
+impl ParsedSect {
+    /// Приводит значения к `PageSetup`, допустимому для `validate()`: чего нет в файле — берётся
+    /// из `base`; отрицательные поля (Word читает их как «точно») — по модулю; значения
+    /// вне допустимых пределов приводятся (`report.clamped`); если страница всё равно
+    /// недопустима (поля не оставляют места) — `base` целиком и `clamped`.
+    #[must_use]
+    pub fn page(&self, base: &PageSetup, report: &mut PropsReport) -> PageSetup {
+        let mut rep = PropsReport::default();
+        let mut pick = |v: Option<i64>, lo: Emu, hi: Emu, dflt: Emu| -> Emu {
+            v.map_or(dflt, |t| len(t.saturating_abs(), lo, hi, &mut rep))
+        };
+        let mut page = PageSetup {
+            width: pick(self.width, 1, MAX_PAGE_SIDE, base.width),
+            height: pick(self.height, 1, MAX_PAGE_SIDE, base.height),
+            orientation: if self.landscape {
+                Orientation::Landscape
+            } else {
+                Orientation::Portrait
+            },
+            margins: Margins {
+                top: pick(self.top, 0, MAX_PAGE_SIDE, base.margins.top),
+                right: pick(self.right, 0, MAX_PAGE_SIDE, base.margins.right),
+                bottom: pick(self.bottom, 0, MAX_PAGE_SIDE, base.margins.bottom),
+                left: pick(self.left, 0, MAX_PAGE_SIDE, base.margins.left),
+            },
+            header_distance: pick(self.header, 0, MAX_PAGE_SIDE, base.header_distance),
+            footer_distance: pick(self.footer, 0, MAX_PAGE_SIDE, base.footer_distance),
+        };
+        if page.width > page.height && !self.landscape {
+            page.orientation = Orientation::Landscape;
+        }
+        report.add(&rep);
+        report.bad_values += self.report.bad_values;
+        if page.is_valid() {
+            page
+        } else {
+            report.clamped += 1;
+            *base
+        }
+    }
+}
+
+fn sect_child(e: &Element, out: &mut ParsedSect) {
+    let rep = &mut out.report;
+    if e.is(W_NS, "pgSz") {
+        out.width = int(e.attr(W_NS, "w"), rep);
+        out.height = int(e.attr(W_NS, "h"), rep);
+        out.landscape = e.attr(W_NS, "orient").map(str::trim) == Some("landscape");
+    } else if e.is(W_NS, "pgMar") {
+        out.top = int(e.attr(W_NS, "top"), rep);
+        out.right = int(e.attr(W_NS, "right"), rep);
+        out.bottom = int(e.attr(W_NS, "bottom"), rep);
+        out.left = int(e.attr(W_NS, "left"), rep);
+        out.header = int(e.attr(W_NS, "header"), rep);
+        out.footer = int(e.attr(W_NS, "footer"), rep);
+    } else if e.is(W_NS, "titlePg") {
+        out.title_page = toggle(e);
+    } else if e.is(W_NS, "type") {
+        out.break_kind = match val(e) {
+            Some("continuous") => SectionBreak::Continuous,
+            Some("evenPage") => SectionBreak::EvenPage,
+            Some("oddPage") => SectionBreak::OddPage,
+            Some("nextColumn") => SectionBreak::NextColumn,
+            _ => SectionBreak::NextPage,
+        };
+    }
+}
+
+/// Разбирает `w:sectPr` (после `Start(sectPr)`): размер, поля и расстояния до колонтитулов,
+/// `titlePg`, тип разрыва. Ссылки на колонтитулы читает S1-14.
+///
+/// # Errors
+/// [`XmlError`] чтения.
+pub fn read_sect_pr(reader: &mut XmlReader<'_>) -> Result<ParsedSect, XmlError> {
+    let mut out = ParsedSect::default();
+    walk(reader, |depth, e| {
+        if depth == 1 {
+            sect_child(e, &mut out);
+        }
+    })?;
+    Ok(out)
+}
+
 /// Результат разбора `w:pPr`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParsedPPr {
@@ -125,6 +237,8 @@ pub struct ParsedPPr {
     pub style: Option<String>,
     /// `w:numPr`, если есть.
     pub num: Option<NumRef>,
+    /// `w:sectPr` в `w:pPr`: абзац — последний в разделе.
+    pub section: Option<ParsedSect>,
     /// Что пришлось исправить или пропустить.
     pub report: PropsReport,
 }
@@ -141,19 +255,19 @@ pub struct ParsedRPr {
 }
 
 /// Булево значение переключателя OOXML (`w:b`, `w:keepNext`): без `w:val` — истина.
-fn toggle(e: &Element) -> bool {
+pub(crate) fn toggle(e: &Element) -> bool {
     !matches!(
         e.attr(W_NS, "val").map(str::trim),
         Some("0" | "false" | "off")
     )
 }
 
-fn val(e: &Element) -> Option<&str> {
+pub(crate) fn val(e: &Element) -> Option<&str> {
     e.attr(W_NS, "val").map(str::trim)
 }
 
 /// Целое из атрибута; присутствующее, но не целое (Strict «12pt») считается в `bad_values`.
-fn int(s: Option<&str>, rep: &mut PropsReport) -> Option<i64> {
+pub(crate) fn int(s: Option<&str>, rep: &mut PropsReport) -> Option<i64> {
     let s = s?;
     let v = s.trim().parse::<i64>().ok();
     if v.is_none() {
@@ -163,7 +277,7 @@ fn int(s: Option<&str>, rep: &mut PropsReport) -> Option<i64> {
 }
 
 /// Твипы → EMU с приведением к `lo..=hi`.
-fn len(twips: i64, lo: Emu, hi: Emu, rep: &mut PropsReport) -> Emu {
+pub(crate) fn len(twips: i64, lo: Emu, hi: Emu, rep: &mut PropsReport) -> Emu {
     let emu = twips.saturating_mul(EMU_PER_TWIP);
     let c = emu.clamp(i64::from(lo), i64::from(hi));
     if c != emu {
@@ -210,13 +324,23 @@ pub fn skip_subtree(reader: &mut XmlReader<'_>) -> Result<(), XmlError> {
 pub fn read_ppr(reader: &mut XmlReader<'_>) -> Result<ParsedPPr, XmlError> {
     let mut out = ParsedPPr::default();
     let mut in_num = false;
+    let mut in_sect = false;
     walk(reader, |depth, e| {
         if depth == 1 {
             in_num = e.is(W_NS, "numPr");
+            in_sect = e.is(W_NS, "sectPr");
             if in_num {
                 out.num.get_or_insert_with(NumRef::default);
             }
+            if in_sect {
+                out.section.get_or_insert_with(ParsedSect::default);
+            }
             ppr_child(e, &mut out);
+        } else if depth == 2
+            && in_sect
+            && let Some(s) = out.section.as_mut()
+        {
+            sect_child(e, s);
         } else if depth == 2
             && in_num
             && let Some(n) = out.num.as_mut()

@@ -119,6 +119,24 @@ impl UnsupportedFormat {
     }
 }
 
+/// Лимит содержимого документа (ADR-0005 п. 4), `limits_exceeded`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContentLimit {
+    /// Абзацев больше 200 000.
+    Paragraphs,
+    /// Всего блоков, строк и ячеек таблиц больше предела.
+    Elements,
+}
+
+impl fmt::Display for ContentLimit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Paragraphs => "число абзацев",
+            Self::Elements => "число элементов таблиц",
+        })
+    }
+}
+
 /// Ошибка чтения пакета DOCX.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DocxError {
@@ -136,6 +154,9 @@ pub enum DocxError {
         /// Имя части OPC (в сообщение не выводится).
         part: Option<String>,
     },
+    /// Превышен лимит содержимого документа (`limits_exceeded`).
+    #[error("превышен лимит документа: {0}")]
+    Limit(ContentLimit),
     /// Нарушена структура пакета OPC (`corrupted`).
     #[error("файл повреждён: {problem}")]
     Opc {
@@ -161,6 +182,7 @@ impl DocxError {
                 | XmlError::TextTooLong => "limits_exceeded",
                 _ => "corrupted",
             },
+            Self::Limit(_) => "limits_exceeded",
             Self::Opc { .. } => "corrupted",
         }
     }

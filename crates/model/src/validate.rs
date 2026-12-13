@@ -772,7 +772,7 @@ fn heading_missing(ce: &Ce) -> bool {
 }
 
 /// Белый список схем гиперссылок: `http`, `https`, `mailto`, внутренний якорь `#…`.
-fn link_allowed(l: &str) -> bool {
+pub fn link_allowed(l: &str) -> bool {
     if let Some(rest) = l.strip_prefix('#') {
         return !rest.is_empty();
     }

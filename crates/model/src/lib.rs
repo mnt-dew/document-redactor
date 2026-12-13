@@ -17,6 +17,7 @@ pub mod inline;
 pub mod numbering;
 pub mod props;
 pub mod rdk;
+pub mod source;
 pub mod style;
 pub mod validate;
 
@@ -37,6 +38,10 @@ pub use props::{
     ResolvedRun, RunProps, TextAlign, Underline, VertAlign, mm,
 };
 pub use rdk::{Asset, RdkError, RdkFile, RdkRead, RdkWarning};
+pub use source::{
+    AutoNumber, ImportWarning, ImportWarningCode, RdkBookmark, SectionBreak, SourceBlock,
+    SourceCell, SourceDocument, SourceParagraph, SourceRow, SourceSection, SourceTable,
+};
 pub use style::{Style, StyleKind, StyleProfile};
 pub use validate::{Invariant, Rule};
 

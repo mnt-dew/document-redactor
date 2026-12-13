@@ -8,16 +8,21 @@
 //! (ТЗ 4.4).
 #![forbid(unsafe_code)]
 
+pub mod body;
 pub mod compat;
 pub mod error;
+pub mod mc;
 pub mod numbering;
 pub mod opc;
 pub mod props;
+pub mod read;
 pub mod styles;
+pub mod warnings;
 pub mod xml;
 
+pub use body::TrackedChanges;
 pub use compat::read_compat;
-pub use error::{DocxError, OpcProblem, UnsupportedFormat, XmlError};
+pub use error::{ContentLimit, DocxError, OpcProblem, UnsupportedFormat, XmlError};
 pub use numbering::{
     AutoNumber, Numbering, NumberingRenderer, NumberingWarning, NumberingWarningCode, ParagraphNum,
     Suff, read_numbering,
@@ -26,6 +31,7 @@ pub use opc::{OpcWarning, Package, Relationship, Target};
 pub use props::{
     NumRef, ParsedPPr, ParsedRPr, PropsReport, ThemeFonts, read_ppr, read_rpr, read_theme_fonts,
 };
+pub use read::{DocxImport, DocxReadOptions, read_docx};
 pub use styles::{
     ImportedStyles, NumberingStyle, StyleWarning, StyleWarningCode, normalize_style_id, read_styles,
 };
