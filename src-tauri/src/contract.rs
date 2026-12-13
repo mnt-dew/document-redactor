@@ -29,8 +29,9 @@ use rdk_layout::{
 // Типы модели из контракта плана этапа 1, раздел 3.3 (S1-05), и вложенные в них.
 use rdk_model::{
     CardLinks, CeId, CeKind, CeNumber, CeStatus, DocKind, DocRef, DocStatus, DocumentCard,
-    Highlight, InsertStyle, NumberFormat, NumberSeparator, NumberSource, NumberSuffix, NumberWord,
-    PartyExtract, PartyKind, RunProps, Underline, VertAlign,
+    Highlight, InsertStyle, LettersOverflow, NumberFormat, NumberSeparator, NumberSource,
+    NumberSuffix, NumberWord, NumberingRules, PartyExtract, PartyKind, RunProps, RussianAlphabet,
+    Underline, VertAlign,
 };
 
 /// Имя файла со списком команд в каталоге сгенерированных файлов.
@@ -79,6 +80,7 @@ pub fn render() -> Result<Vec<GeneratedFile>, ContractError> {
         type_file::<FontLicense>(&cfg)?,
         type_file::<Highlight>(&cfg)?,
         type_file::<InsertStyle>(&cfg)?,
+        type_file::<LettersOverflow>(&cfg)?,
         type_file::<LayoutDelta>(&cfg)?,
         type_file::<LayoutPatch>(&cfg)?,
         type_file::<LayoutResult>(&cfg)?,
@@ -86,6 +88,7 @@ pub fn render() -> Result<Vec<GeneratedFile>, ContractError> {
         type_file::<LineFont>(&cfg)?,
         type_file::<NumberFormat>(&cfg)?,
         type_file::<NumberSeparator>(&cfg)?,
+        type_file::<NumberingRules>(&cfg)?,
         type_file::<NumberSource>(&cfg)?,
         type_file::<NumberSuffix>(&cfg)?,
         type_file::<NumberWord>(&cfg)?,
@@ -96,6 +99,7 @@ pub fn render() -> Result<Vec<GeneratedFile>, ContractError> {
         type_file::<PartyExtract>(&cfg)?,
         type_file::<PartyKind>(&cfg)?,
         type_file::<RunInput>(&cfg)?,
+        type_file::<RussianAlphabet>(&cfg)?,
         type_file::<RunProps>(&cfg)?,
         type_file::<ProtoDocument>(&cfg)?,
         type_file::<ProtoFont>(&cfg)?,

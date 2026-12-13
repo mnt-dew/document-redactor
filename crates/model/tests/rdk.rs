@@ -14,8 +14,8 @@ use rdk_model::rdk::{
     RdkWarning, asset_id_for,
 };
 use rdk_model::{
-    AssetId, Ce, CeKind, DocKind, Document, DocumentCard, Inline, RunProps, Style, StyleId,
-    StyleKind, StyleProfile,
+    AssetId, Ce, CeKind, DocKind, Document, DocumentCard, Inline, LettersOverflow, NumberingRules,
+    RunProps, RussianAlphabet, Style, StyleId, StyleKind, StyleProfile,
 };
 use serde_json::Value;
 
@@ -690,4 +690,100 @@ proptest! {
         prop_assert_eq!(rdk::write(&extra).unwrap(), bytes.clone());
         prop_assert_eq!(rdk::write(&f).unwrap(), bytes);
     }
+}
+
+// ---------- ряд букв подпунктов (S1-06a) ----------
+
+const ALL_RULES: [NumberingRules; 4] = [
+    NumberingRules {
+        russian_alphabet: RussianAlphabet::Word,
+        letters_overflow: LettersOverflow::Doubled,
+    },
+    NumberingRules {
+        russian_alphabet: RussianAlphabet::WithoutYeru,
+        letters_overflow: LettersOverflow::Doubled,
+    },
+    NumberingRules {
+        russian_alphabet: RussianAlphabet::Word,
+        letters_overflow: LettersOverflow::Digits,
+    },
+    NumberingRules {
+        russian_alphabet: RussianAlphabet::WithoutYeru,
+        letters_overflow: LettersOverflow::Digits,
+    },
+];
+
+#[test]
+fn numbering_rules_roundtrip_all_combinations() {
+    for rules in ALL_RULES {
+        let mut f = small_contract();
+        f.document.numbering = rules;
+        let bytes = rdk::write(&f).unwrap();
+        let r = rdk::read(&bytes, &limits()).unwrap();
+        assert_eq!(r.file, f, "{rules:?}");
+        assert_eq!(r.file.document.numbering, rules);
+        assert_eq!(rdk::write(&r.file).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn numbering_default_is_not_written_and_missing_field_is_default() {
+    let f = small_contract();
+    assert!(f.document.numbering.is_default());
+    let bytes = rdk::write(&f).unwrap();
+    let doc: Value = serde_json::from_slice(
+        &parts(&bytes)
+            .into_iter()
+            .find(|(n, _)| n == "document.json")
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    assert!(doc.get("numbering").is_none());
+    // Одно из значений умолчания — пишется только отличающееся.
+    let mut g = small_contract();
+    g.document.numbering.letters_overflow = LettersOverflow::Digits;
+    let bytes = rdk::write(&g).unwrap();
+    let doc: Value = serde_json::from_slice(
+        &parts(&bytes)
+            .into_iter()
+            .find(|(n, _)| n == "document.json")
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    assert_eq!(
+        doc["numbering"],
+        serde_json::json!({"lettersOverflow":"digits"})
+    );
+    // Файл без поля читается как умолчание.
+    let plain = rdk::write(&f).unwrap();
+    let r = rdk::read(&plain, &limits()).unwrap();
+    assert_eq!(r.file.document.numbering, NumberingRules::default());
+}
+
+#[test]
+fn numbering_unknown_value_or_field_is_corrupted() {
+    let bytes = rdk::write(&small_contract()).unwrap();
+    let b = json_edit(&bytes, "document.json", |v| {
+        v["numbering"] = serde_json::json!({"russianAlphabet":"latin"});
+    });
+    assert_eq!(
+        corrupted(&err(&b)),
+        Corruption::Json(JsonProblem::InvalidValue)
+    );
+    let b = json_edit(&bytes, "document.json", |v| {
+        v["numbering"] = serde_json::json!({"lettersOverflow":"tripled"});
+    });
+    assert_eq!(
+        corrupted(&err(&b)),
+        Corruption::Json(JsonProblem::InvalidValue)
+    );
+    let b = json_edit(&bytes, "document.json", |v| {
+        v["numbering"] = serde_json::json!({"extra":1});
+    });
+    assert_eq!(
+        corrupted(&err(&b)),
+        Corruption::Json(JsonProblem::UnknownField)
+    );
 }

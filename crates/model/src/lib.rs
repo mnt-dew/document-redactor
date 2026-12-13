@@ -30,6 +30,7 @@ pub use document::{
 };
 pub use ids::{AssetId, CeId, HfId, IdSource, RandomIds, SeqIds, StyleId};
 pub use inline::{FieldKind, Inline, canonicalize};
+pub use numbering::{LettersOverflow, NumberingRules, RussianAlphabet};
 pub use props::{
     EMU_PER_MM, Emu, Highlight, LineRule, LineSpacing, ParagraphProps, ResolvedParagraph,
     ResolvedRun, RunProps, TextAlign, Underline, VertAlign, mm,

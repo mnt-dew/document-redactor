@@ -4,10 +4,11 @@
 
 use proptest::prelude::*;
 use rdk_model::numbering::{
-    Label, MAX_LETTER_REPEAT, NumberError, count_paragraphs, document_paragraph_numbers,
-    format_decimal, format_insert, format_insert_styled, format_label, format_latin, format_multi,
-    format_roman, format_russian, next_insert, next_label, next_text, paragraph_numbers,
-    parse_decimal, parse_insert, parse_label, parse_latin, parse_multi, parse_roman, parse_russian,
+    Label, LettersOverflow, MAX_LETTER_REPEAT, NumberError, NumberingRules, count_paragraphs,
+    document_paragraph_numbers, format_decimal, format_insert, format_insert_styled, format_label,
+    format_latin, format_multi, format_roman, format_russian, next_insert, next_label, next_text,
+    paragraph_numbers, parse_decimal, parse_insert, parse_label, parse_latin, parse_multi,
+    parse_roman, parse_russian,
 };
 use rdk_model::{
     Ce, CeId, CeKind, CeStatus, Document, IdSource, InsertStyle, NumberFormat, SeqIds,
@@ -65,19 +66,37 @@ fn multi_edges() {
 #[test]
 fn next_decimal_overflow_u32() {
     assert_eq!(
-        next_text(NumberFormat::Decimal, "4294967295"),
+        next_text(
+            NumberFormat::Decimal,
+            "4294967295",
+            NumberingRules::SUPERSET
+        ),
         Err(NumberError::OutOfRange)
     );
     assert_eq!(
-        next_text(NumberFormat::DecimalMulti, "1.4294967295"),
+        next_text(
+            NumberFormat::DecimalMulti,
+            "1.4294967295",
+            NumberingRules::SUPERSET
+        ),
         Err(NumberError::OutOfRange)
     );
     assert_eq!(
-        next_text(NumberFormat::DecimalMulti, "4294967295.1").unwrap(),
+        next_text(
+            NumberFormat::DecimalMulti,
+            "4294967295.1",
+            NumberingRules::SUPERSET
+        )
+        .unwrap(),
         "4294967295.2"
     );
     assert_eq!(
-        next_text(NumberFormat::Decimal, "4294967294").unwrap(),
+        next_text(
+            NumberFormat::Decimal,
+            "4294967294",
+            NumberingRules::SUPERSET
+        )
+        .unwrap(),
         "4294967295"
     );
 }
@@ -87,48 +106,90 @@ fn next_decimal_overflow_u32() {
 #[test]
 fn russian_skipped_letters_never_produced() {
     let all: Vec<String> = (1..=29)
-        .map(|n| format_russian(n, false).unwrap())
+        .map(|n| format_russian(n, false, NumberingRules::SUPERSET).unwrap())
         .collect();
     for banned in ["ё", "й", "ъ", "ь"] {
         assert!(!all.iter().any(|s| s == banned), "{banned}");
-        assert_eq!(parse_russian(banned, false), Err(NumberError::Parse));
+        assert_eq!(
+            parse_russian(banned, false, NumberingRules::SUPERSET),
+            Err(NumberError::Parse)
+        );
     }
     for banned in ["Ё", "Й", "Ъ", "Ь"] {
-        assert_eq!(parse_russian(banned, true), Err(NumberError::Parse));
+        assert_eq!(
+            parse_russian(banned, true, NumberingRules::SUPERSET),
+            Err(NumberError::Parse)
+        );
     }
     assert_eq!(all.concat(), "абвгдежзиклмнопрстуфхцчшщыэюя");
 }
 
 #[test]
 fn russian_upper_series_and_case_strictness() {
-    assert_eq!(format_russian(1, true).unwrap(), "А");
-    assert_eq!(format_russian(29, true).unwrap(), "Я");
-    assert_eq!(format_russian(30, true).unwrap(), "АА");
-    assert_eq!(parse_russian("ЯЯ", true), Ok(58));
-    assert_eq!(parse_russian("Аа", true), Err(NumberError::Parse));
-    assert_eq!(parse_russian("аА", false), Err(NumberError::Parse));
-    assert_eq!(parse_russian("яЯ", false), Err(NumberError::Parse));
-    assert_eq!(parse_russian("Я", false), Err(NumberError::Parse));
+    assert_eq!(
+        format_russian(1, true, NumberingRules::SUPERSET).unwrap(),
+        "А"
+    );
+    assert_eq!(
+        format_russian(29, true, NumberingRules::SUPERSET).unwrap(),
+        "Я"
+    );
+    assert_eq!(
+        format_russian(30, true, NumberingRules::SUPERSET).unwrap(),
+        "АА"
+    );
+    assert_eq!(parse_russian("ЯЯ", true, NumberingRules::SUPERSET), Ok(58));
+    assert_eq!(
+        parse_russian("Аа", true, NumberingRules::SUPERSET),
+        Err(NumberError::Parse)
+    );
+    assert_eq!(
+        parse_russian("аА", false, NumberingRules::SUPERSET),
+        Err(NumberError::Parse)
+    );
+    assert_eq!(
+        parse_russian("яЯ", false, NumberingRules::SUPERSET),
+        Err(NumberError::Parse)
+    );
+    assert_eq!(
+        parse_russian("Я", false, NumberingRules::SUPERSET),
+        Err(NumberError::Parse)
+    );
 }
 
 #[test]
 fn russian_max_repeat_boundary() {
     let last = 29 * MAX_LETTER_REPEAT; // «яяяяяяяяя»
-    assert_eq!(format_russian(last, false).unwrap(), "я".repeat(9));
     assert_eq!(
-        format_russian(last + 1, false),
+        format_russian(last, false, NumberingRules::SUPERSET).unwrap(),
+        "я".repeat(9)
+    );
+    assert_eq!(
+        format_russian(last + 1, false, NumberingRules::SUPERSET),
         Err(NumberError::OutOfRange)
     );
-    assert_eq!(format_russian(0, false), Err(NumberError::OutOfRange));
-    assert_eq!(format_russian(u32::MAX, true), Err(NumberError::OutOfRange));
-    assert_eq!(parse_russian(&"я".repeat(9), false), Ok(last));
-    assert_eq!(parse_russian(&"а".repeat(9), false), Ok(1 + 8 * 29));
     assert_eq!(
-        parse_russian(&"а".repeat(10), false),
+        format_russian(0, false, NumberingRules::SUPERSET),
+        Err(NumberError::OutOfRange)
+    );
+    assert_eq!(
+        format_russian(u32::MAX, true, NumberingRules::SUPERSET),
+        Err(NumberError::OutOfRange)
+    );
+    assert_eq!(
+        parse_russian(&"я".repeat(9), false, NumberingRules::SUPERSET),
+        Ok(last)
+    );
+    assert_eq!(
+        parse_russian(&"а".repeat(9), false, NumberingRules::SUPERSET),
+        Ok(1 + 8 * 29)
+    );
+    assert_eq!(
+        parse_russian(&"а".repeat(10), false, NumberingRules::SUPERSET),
         Err(NumberError::Parse)
     );
     assert_eq!(
-        parse_russian(&"а".repeat(1000), false),
+        parse_russian(&"а".repeat(1000), false, NumberingRules::SUPERSET),
         Err(NumberError::Parse)
     );
 }
@@ -149,37 +210,58 @@ fn russian_whitespace_and_junk() {
         "ӑ",
         "\0",
     ] {
-        assert!(parse_russian(bad, false).is_err(), "{bad:?}");
-        assert!(parse_russian(bad, true).is_err(), "{bad:?}");
+        assert!(
+            parse_russian(bad, false, NumberingRules::SUPERSET).is_err(),
+            "{bad:?}"
+        );
+        assert!(
+            parse_russian(bad, true, NumberingRules::SUPERSET).is_err(),
+            "{bad:?}"
+        );
     }
     // латинская «a» внешне похожа на «а», но не принимается
-    assert!(parse_russian("a", false).is_err());
+    assert!(parse_russian("a", false, NumberingRules::SUPERSET).is_err());
 }
 
 #[test]
 fn russian_overflow_matrix() {
     for f in [NumberFormat::RussianLower, NumberFormat::RussianUpper] {
         let upper = f == NumberFormat::RussianUpper;
-        // 28 → 29 допустимо, 29 → переполнение, 30 («аа») и дальше — тоже
-        assert_eq!(next_label(f, &Label::Single(28)), Ok(Label::Single(29)));
-        for n in [29, 30, 58, 59, 261] {
+        // По умолчанию (как Word): 29 → 30 («аа») и дальше до предела повторов.
+        for n in [28, 29, 30, 58, 59, 260] {
             assert_eq!(
-                next_label(f, &Label::Single(n)),
-                Err(NumberError::Overflow),
+                next_label(f, &Label::Single(n), NumberingRules::SUPERSET),
+                Ok(Label::Single(n + 1)),
                 "{n}"
             );
         }
-        // значение вне диапазона текущего формата — OutOfRange, не Overflow
+        // за пределом повторов и вне диапазона текущего формата — OutOfRange
+        for n in [261, 262] {
+            assert_eq!(
+                next_label(f, &Label::Single(n), NumberingRules::SUPERSET),
+                Err(NumberError::OutOfRange),
+                "{n}"
+            );
+        }
+        // «цифры»: после «я» — Overflow (п. 19), значение «аа» вне ряда
+        let digits = NumberingRules {
+            letters_overflow: LettersOverflow::Digits,
+            ..NumberingRules::SUPERSET
+        };
         assert_eq!(
-            next_label(f, &Label::Single(262)),
-            Err(NumberError::OutOfRange)
+            next_label(f, &Label::Single(28), digits),
+            Ok(Label::Single(29))
         );
         assert_eq!(
-            next_label(f, &Label::Single(0)),
+            next_label(f, &Label::Single(29), digits),
+            Err(NumberError::Overflow)
+        );
+        assert_eq!(
+            next_label(f, &Label::Single(0), NumberingRules::SUPERSET),
             Err(NumberError::OutOfRange)
         );
-        let ya = format_russian(29, upper).unwrap();
-        assert_eq!(next_text(f, &ya), Err(NumberError::Overflow));
+        let ya = format_russian(29, upper, NumberingRules::SUPERSET).unwrap();
+        assert_eq!(next_text(f, &ya, digits), Err(NumberError::Overflow));
     }
 }
 
@@ -209,10 +291,19 @@ fn latin_series() {
 #[test]
 fn latin_overflow() {
     let f = NumberFormat::LatinLower;
-    assert_eq!(next_text(f, "y").unwrap(), "z");
-    assert_eq!(next_text(f, "z"), Err(NumberError::Overflow));
-    assert_eq!(next_text(f, "aa"), Err(NumberError::Overflow));
-    assert_eq!(next_text(f, "A"), Err(NumberError::Parse));
+    assert_eq!(next_text(f, "y", NumberingRules::SUPERSET).unwrap(), "z");
+    assert_eq!(
+        next_text(f, "z", NumberingRules::SUPERSET),
+        Err(NumberError::Overflow)
+    );
+    assert_eq!(
+        next_text(f, "aa", NumberingRules::SUPERSET),
+        Err(NumberError::Overflow)
+    );
+    assert_eq!(
+        next_text(f, "A", NumberingRules::SUPERSET),
+        Err(NumberError::Parse)
+    );
 }
 
 /// Канонический вид: если разбор принял текст, форматирование значения обязано вернуть
@@ -281,23 +372,35 @@ fn roman_case_strictness() {
 #[test]
 fn roman_next_boundaries() {
     for f in [NumberFormat::RomanUpper, NumberFormat::RomanLower] {
-        assert_eq!(next_label(f, &Label::Single(3998)), Ok(Label::Single(3999)));
         assert_eq!(
-            next_label(f, &Label::Single(3999)),
+            next_label(f, &Label::Single(3998), NumberingRules::SUPERSET),
+            Ok(Label::Single(3999))
+        );
+        assert_eq!(
+            next_label(f, &Label::Single(3999), NumberingRules::SUPERSET),
             Err(NumberError::OutOfRange)
         );
         assert_eq!(
-            next_label(f, &Label::Single(0)),
+            next_label(f, &Label::Single(0), NumberingRules::SUPERSET),
             Err(NumberError::OutOfRange)
         );
         assert_eq!(
-            next_label(f, &Label::Single(u32::MAX)),
+            next_label(f, &Label::Single(u32::MAX), NumberingRules::SUPERSET),
             Err(NumberError::OutOfRange)
         );
     }
-    assert_eq!(next_text(NumberFormat::RomanLower, "iii").unwrap(), "iv");
-    assert_eq!(next_text(NumberFormat::RomanUpper, "VIII").unwrap(), "IX");
-    assert_eq!(next_text(NumberFormat::RomanUpper, "XXXIX").unwrap(), "XL");
+    assert_eq!(
+        next_text(NumberFormat::RomanLower, "iii", NumberingRules::SUPERSET).unwrap(),
+        "iv"
+    );
+    assert_eq!(
+        next_text(NumberFormat::RomanUpper, "VIII", NumberingRules::SUPERSET).unwrap(),
+        "IX"
+    );
+    assert_eq!(
+        next_text(NumberFormat::RomanUpper, "XXXIX", NumberingRules::SUPERSET).unwrap(),
+        "XL"
+    );
 }
 
 // ---------- вставки ----------
@@ -348,7 +451,10 @@ fn insert_invalid_forms() {
         "5¹a",
     ] {
         assert!(parse_insert(bad).is_err(), "{bad:?}");
-        assert!(parse_label(NumberFormat::Insert, bad).is_err(), "{bad:?}");
+        assert!(
+            parse_label(NumberFormat::Insert, bad, NumberingRules::SUPERSET).is_err(),
+            "{bad:?}"
+        );
     }
 }
 
@@ -367,9 +473,18 @@ fn insert_multilevel_base_and_styles() {
         "2.3.1⁴"
     );
     assert_eq!(format_insert(&[2, 3, 1], 4).unwrap(), "2.3.1(4)");
-    assert_eq!(next_insert("2.3.1").unwrap(), "2.3.1(1)");
-    assert_eq!(next_insert("2.3.1(4)").unwrap(), "2.3.1(5)");
-    assert_eq!(next_insert("2.3.1⁴").unwrap(), "2.3.1(5)");
+    assert_eq!(
+        next_insert("2.3.1", NumberingRules::SUPERSET).unwrap(),
+        "2.3.1(1)"
+    );
+    assert_eq!(
+        next_insert("2.3.1(4)", NumberingRules::SUPERSET).unwrap(),
+        "2.3.1(5)"
+    );
+    assert_eq!(
+        next_insert("2.3.1⁴", NumberingRules::SUPERSET).unwrap(),
+        "2.3.1(5)"
+    );
 }
 
 #[test]
@@ -402,11 +517,23 @@ fn insert_zero_and_overflow() {
         format_insert_styled(&[], 1, InsertStyle::Superscript),
         Err(NumberError::OutOfRange)
     );
-    assert_eq!(next_insert("5(4294967295)"), Err(NumberError::OutOfRange));
-    assert_eq!(next_insert("5(4294967294)").unwrap(), "5(4294967295)");
-    assert_eq!(next_insert(""), Err(NumberError::Parse));
-    assert_eq!(next_insert("5(1)(1)"), Err(NumberError::Parse));
-    assert_eq!(next_insert("а").unwrap(), "а(1)");
+    assert_eq!(
+        next_insert("5(4294967295)", NumberingRules::SUPERSET),
+        Err(NumberError::OutOfRange)
+    );
+    assert_eq!(
+        next_insert("5(4294967294)", NumberingRules::SUPERSET).unwrap(),
+        "5(4294967295)"
+    );
+    assert_eq!(
+        next_insert("", NumberingRules::SUPERSET),
+        Err(NumberError::Parse)
+    );
+    assert_eq!(
+        next_insert("5(1)(1)", NumberingRules::SUPERSET),
+        Err(NumberError::Parse)
+    );
+    assert_eq!(next_insert("а", NumberingRules::SUPERSET).unwrap(), "а(1)");
 }
 
 #[test]
@@ -427,7 +554,7 @@ fn insert_next_label_through_formats() {
         n: 1,
     };
     assert_eq!(
-        next_label(NumberFormat::Insert, &l),
+        next_label(NumberFormat::Insert, &l, NumberingRules::SUPERSET),
         Ok(Label::Insert {
             base_format: NumberFormat::DecimalMulti,
             base: vec![5],
@@ -441,7 +568,8 @@ fn insert_next_label_through_formats() {
                 base_format: NumberFormat::DecimalMulti,
                 base: vec![5],
                 n: u32::MAX
-            }
+            },
+            NumberingRules::SUPERSET
         ),
         Err(NumberError::OutOfRange)
     );
@@ -452,15 +580,22 @@ fn insert_next_label_through_formats() {
                 base_format: NumberFormat::DecimalMulti,
                 base: vec![],
                 n: 1
-            }
+            },
+            NumberingRules::SUPERSET
         ),
         Err(NumberError::OutOfRange)
     );
-    assert_eq!(next_text(NumberFormat::Insert, "5(1)").unwrap(), "5(2)");
-    assert_eq!(next_text(NumberFormat::Insert, "5¹").unwrap(), "5(2)");
+    assert_eq!(
+        next_text(NumberFormat::Insert, "5(1)", NumberingRules::SUPERSET).unwrap(),
+        "5(2)"
+    );
+    assert_eq!(
+        next_text(NumberFormat::Insert, "5¹", NumberingRules::SUPERSET).unwrap(),
+        "5(2)"
+    );
     // голая основа без вставки в формате Insert не разбирается
     assert_eq!(
-        next_text(NumberFormat::Insert, "5"),
+        next_text(NumberFormat::Insert, "5", NumberingRules::SUPERSET),
         Err(NumberError::Parse)
     );
 }
@@ -486,28 +621,38 @@ fn label_format_mismatch_matrix() {
                 | NumberFormat::RomanUpper
                 | NumberFormat::RomanLower
         );
-        assert_eq!(format_label(f, &single).is_ok(), ok_single, "{f:?}");
         assert_eq!(
-            format_label(f, &multi).is_ok(),
+            format_label(f, &single, NumberingRules::SUPERSET).is_ok(),
+            ok_single,
+            "{f:?}"
+        );
+        assert_eq!(
+            format_label(f, &multi, NumberingRules::SUPERSET).is_ok(),
             f == NumberFormat::DecimalMulti,
             "{f:?}"
         );
         assert_eq!(
-            format_label(f, &ins).is_ok(),
+            format_label(f, &ins, NumberingRules::SUPERSET).is_ok(),
             f == NumberFormat::Insert,
             "{f:?}"
         );
         if !ok_single {
-            assert_eq!(format_label(f, &single), Err(NumberError::Unsupported));
-            assert_eq!(next_label(f, &single), Err(NumberError::Unsupported));
+            assert_eq!(
+                format_label(f, &single, NumberingRules::SUPERSET),
+                Err(NumberError::Unsupported)
+            );
+            assert_eq!(
+                next_label(f, &single, NumberingRules::SUPERSET),
+                Err(NumberError::Unsupported)
+            );
         }
     }
     assert_eq!(
-        parse_label(NumberFormat::Other, ""),
+        parse_label(NumberFormat::Other, "", NumberingRules::SUPERSET),
         Err(NumberError::Unsupported)
     );
     assert_eq!(
-        next_text(NumberFormat::Other, "1"),
+        next_text(NumberFormat::Other, "1", NumberingRules::SUPERSET),
         Err(NumberError::Unsupported)
     );
 }
@@ -515,18 +660,29 @@ fn label_format_mismatch_matrix() {
 #[test]
 fn empty_string_parses_nowhere() {
     for f in ALL_FORMATS {
-        assert!(parse_label(f, "").is_err(), "{f:?}");
+        assert!(
+            parse_label(f, "", NumberingRules::SUPERSET).is_err(),
+            "{f:?}"
+        );
     }
 }
 
 #[test]
 fn multi_label_with_empty_vec_rejected_by_next() {
     assert_eq!(
-        next_label(NumberFormat::DecimalMulti, &Label::Multi(vec![])),
+        next_label(
+            NumberFormat::DecimalMulti,
+            &Label::Multi(vec![]),
+            NumberingRules::SUPERSET
+        ),
         Err(NumberError::OutOfRange)
     );
     assert_eq!(
-        next_label(NumberFormat::DecimalMulti, &Label::Multi(vec![1, 0])),
+        next_label(
+            NumberFormat::DecimalMulti,
+            &Label::Multi(vec![1, 0]),
+            NumberingRules::SUPERSET
+        ),
         Err(NumberError::OutOfRange)
     );
 }
@@ -538,7 +694,7 @@ fn big_inputs_do_not_panic() {
     let dots = ".".repeat(100_000);
     for f in ALL_FORMATS {
         for s in [&big, &sup, &dots] {
-            let _ = parse_label(f, s);
+            let _ = parse_label(f, s, NumberingRules::SUPERSET);
         }
     }
     let _ = parse_insert(&format!("5{sup}"));
@@ -549,12 +705,12 @@ proptest! {
     #[test]
     fn arbitrary_unicode_never_panics(s in any::<String>()) {
         for f in ALL_FORMATS {
-            let _ = parse_label(f, &s);
-            let _ = next_text(f, &s);
+            let _ = parse_label(f, &s, NumberingRules::SUPERSET);
+            let _ = next_text(f, &s, NumberingRules::SUPERSET);
         }
         let _ = parse_insert(&s);
-        let _ = next_insert(&s);
-        let _ = parse_russian(&s, true);
+        let _ = next_insert(&s, NumberingRules::SUPERSET);
+        let _ = parse_russian(&s, true, NumberingRules::SUPERSET);
         let _ = parse_latin(&s, true);
         let _ = parse_roman(&s, false);
     }
@@ -563,22 +719,22 @@ proptest! {
     #[test]
     fn parsed_text_is_canonical(s in "[ivxlcdmIVXLCDM0-9a-zA-Zа-яА-ЯёЁ().¹²³⁴⁵⁶⁷⁸⁹⁰ ]{0,12}") {
         for f in ALL_FORMATS {
-            if let Ok(l) = parse_label(f, &s) && f != NumberFormat::Insert {
-                prop_assert_eq!(format_label(f, &l).unwrap(), s.clone(), "{:?}", f);
+            if let Ok(l) = parse_label(f, &s, NumberingRules::SUPERSET) && f != NumberFormat::Insert {
+                prop_assert_eq!(format_label(f, &l, NumberingRules::SUPERSET).unwrap(), s.clone(), "{:?}", f);
             }
         }
     }
 
     #[test]
     fn next_is_strictly_greater_decimal(n in 1u32..u32::MAX) {
-        let l = next_label(NumberFormat::Decimal, &Label::Single(n)).unwrap();
+        let l = next_label(NumberFormat::Decimal, &Label::Single(n), NumberingRules::SUPERSET).unwrap();
         prop_assert_eq!(l, Label::Single(n + 1));
     }
 
     #[test]
     fn next_roman_matches_value(n in 1u32..3999) {
         let t = format_roman(n, true).unwrap();
-        prop_assert_eq!(next_text(NumberFormat::RomanUpper, &t).unwrap(), format_roman(n + 1, true).unwrap());
+        prop_assert_eq!(next_text(NumberFormat::RomanUpper, &t, NumberingRules::SUPERSET).unwrap(), format_roman(n + 1, true).unwrap());
     }
 }
 

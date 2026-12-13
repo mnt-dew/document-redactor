@@ -459,7 +459,8 @@ impl Validator {
             && !n.text.is_empty()
             && !n.text.chars().any(char::is_control)
             && n.format != NumberFormat::Other
-            && crate::numbering::parse_number(n).is_err()
+            && crate::numbering::parse_number(n, crate::numbering::NumberingRules::SUPERSET)
+                .is_err()
         {
             self.err(Rule::NumberTextInvalid, ce);
         }

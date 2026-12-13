@@ -33,8 +33,84 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{Ce, CeId, CeKind, CeNumber, CeStatus, Document};
 pub use crate::{InsertStyle, NumberFormat};
+
+/// Алфавит русских букв подпунктов (S1-06a; решение заказчика 13.12.2026).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RussianAlphabet {
+    /// Ряд Word, 29 букв: без «ё», «й», «ъ», «ь» («ы» входит).
+    #[default]
+    Word,
+    /// 28 букв: ряд Word без «ы».
+    WithoutYeru,
+}
+
+/// Что идёт после последней буквы ряда (п. 19 Приказа № 222).
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LettersOverflow {
+    /// «аа», «бб»… как у Word.
+    #[default]
+    Doubled,
+    /// Цифровая нумерация (п. 19): `next_*` после последней буквы даёт `Overflow`.
+    Digits,
+}
+
+/// Настройка ряда букв подпунктов документа: `Document.numbering` (S1-06a, ADR-0006).
+/// Действует на `russianLower`/`russianUpper`, в том числе на основу вставки; латиница не
+/// меняется.
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NumberingRules {
+    #[serde(default, skip_serializing_if = "is_default_value")]
+    pub russian_alphabet: RussianAlphabet,
+    #[serde(default, skip_serializing_if = "is_default_value")]
+    pub letters_overflow: LettersOverflow,
+}
+
+fn is_default_value<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+impl NumberingRules {
+    /// Объединение рядов для `validate()` и распознавания: ряд Word с удвоениями (= умолчание).
+    /// Каждый алфавит — подмножество ряда Word (правило для будущих вариантов).
+    pub const SUPERSET: Self = Self {
+        russian_alphabet: RussianAlphabet::Word,
+        letters_overflow: LettersOverflow::Doubled,
+    };
+
+    /// Умолчание (ряд Word, «аа»); при нём поле в `.rdk` не пишется.
+    pub fn is_default(&self) -> bool {
+        *self == Self::SUPERSET
+    }
+
+    /// Букв в русском ряду: 29 или 28.
+    pub fn russian_len(self) -> u32 {
+        self.alphabet().len() as u32
+    }
+
+    fn alphabet(self) -> &'static [char] {
+        match self.russian_alphabet {
+            RussianAlphabet::Word => &RUSSIAN_LETTERS,
+            RussianAlphabet::WithoutYeru => &RUSSIAN_LETTERS_WITHOUT_YERU,
+        }
+    }
+
+    fn max_repeat(self) -> u32 {
+        match self.letters_overflow {
+            LettersOverflow::Doubled => MAX_LETTER_REPEAT,
+            LettersOverflow::Digits => 1,
+        }
+    }
+}
 
 /// Ошибка форматирования или разбора номера.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -51,6 +127,10 @@ pub enum NumberError {
     /// Формат номера без правил разбора (`other`) или значение не подходит формату.
     #[error("формат номера не поддерживается")]
     Unsupported,
+    /// Запись допустима в объединении рядов, но не в ряду настройки документа («ы» при ряде
+    /// без «ы», «аа» при настройке «цифры»); S1-06a.
+    #[error("номер вне ряда, выбранного в настройках документа")]
+    NotInSeries,
 }
 
 /// Числовое значение номера.
@@ -91,7 +171,7 @@ pub struct InsertParts {
     pub style: InsertStyle,
 }
 
-/// Букв в ряду русского алфавита у Word.
+/// Букв в ряду русского алфавита у Word (для настройки — [`NumberingRules::russian_len`]).
 pub const RUSSIAN_LEN: u32 = 29;
 /// Букв в латинском ряду.
 pub const LATIN_LEN: u32 = 26;
@@ -106,6 +186,11 @@ pub const MAX_LEVELS: usize = 9;
 pub const RUSSIAN_LETTERS: [char; 29] = [
     'а', 'б', 'в', 'г', 'д', 'е', 'ж', 'з', 'и', 'к', 'л', 'м', 'н', 'о', 'п', 'р', 'с', 'т', 'у',
     'ф', 'х', 'ц', 'ч', 'ш', 'щ', 'ы', 'э', 'ю', 'я',
+];
+/// Ряд без «ы» (S1-06a): 28 букв, …щ, э, ю, я.
+pub const RUSSIAN_LETTERS_WITHOUT_YERU: [char; 28] = [
+    'а', 'б', 'в', 'г', 'д', 'е', 'ж', 'з', 'и', 'к', 'л', 'м', 'н', 'о', 'п', 'р', 'с', 'т', 'у',
+    'ф', 'х', 'ц', 'ч', 'ш', 'щ', 'э', 'ю', 'я',
 ];
 const LATIN_LETTERS: [char; 26] = [
     'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's',
@@ -225,9 +310,14 @@ pub fn parse_roman(s: &str, upper: bool) -> Result<u32, NumberError> {
 
 // ---------- буквы ----------
 
-fn format_letters(n: u32, alphabet: &[char], upper: bool) -> Result<String, NumberError> {
+fn format_letters(
+    n: u32,
+    alphabet: &[char],
+    upper: bool,
+    max_repeat: u32,
+) -> Result<String, NumberError> {
     let len = alphabet.len() as u32;
-    if n == 0 || (n - 1) / len >= MAX_LETTER_REPEAT {
+    if n == 0 || (n - 1) / len >= max_repeat {
         return Err(NumberError::OutOfRange);
     }
     let c = alphabet[((n - 1) % len) as usize];
@@ -241,11 +331,16 @@ fn format_letters(n: u32, alphabet: &[char], upper: bool) -> Result<String, Numb
 
 /// Разбор повтора одной буквы; результат сверяется с канонической формой, поэтому
 /// посторонние символы с «особым» регистром («İ» U+0130, «K» U+212A) не проходят.
-fn parse_letters(s: &str, alphabet: &[char], upper: bool) -> Result<u32, NumberError> {
-    // Не более MAX_LETTER_REPEAT + 1 символов: длинную строку целиком не обходим.
-    let chars: Vec<char> = s.chars().take(MAX_LETTER_REPEAT as usize + 1).collect();
+fn parse_letters(
+    s: &str,
+    alphabet: &[char],
+    upper: bool,
+    max_repeat: u32,
+) -> Result<u32, NumberError> {
+    // Не более max_repeat + 1 символов: длинную строку целиком не обходим.
+    let chars: Vec<char> = s.chars().take(max_repeat as usize + 1).collect();
     let first = *chars.first().ok_or(NumberError::Parse)?;
-    if chars.len() > MAX_LETTER_REPEAT as usize || chars.iter().any(|&c| c != first) {
+    if chars.len() > max_repeat as usize || chars.iter().any(|&c| c != first) {
         return Err(NumberError::Parse);
     }
     let lower = first.to_lowercase().next().unwrap_or(first);
@@ -254,31 +349,43 @@ fn parse_letters(s: &str, alphabet: &[char], upper: bool) -> Result<u32, NumberE
         .position(|&c| c == lower)
         .ok_or(NumberError::Parse)? as u32;
     let n = (chars.len() as u32 - 1) * alphabet.len() as u32 + idx + 1;
-    if format_letters(n, alphabet, upper).as_deref() == Ok(s) {
+    if format_letters(n, alphabet, upper, max_repeat).as_deref() == Ok(s) {
         Ok(n)
     } else {
         Err(NumberError::Parse)
     }
 }
 
-/// «а», «б»… (п. 19); после «я» (n > 29) — «аа», «бб», как у Word.
-pub fn format_russian(n: u32, upper: bool) -> Result<String, NumberError> {
-    format_letters(n, &RUSSIAN_LETTERS, upper)
+/// «а», «б»… (п. 19 Приказа № 222); после последней буквы — «аа», «бб» как у Word (настройка
+/// «удвоенные») или `OutOfRange` (настройка «цифры»: переход на цифры делает вызывающий).
+pub fn format_russian(n: u32, upper: bool, rules: NumberingRules) -> Result<String, NumberError> {
+    format_letters(n, rules.alphabet(), upper, rules.max_repeat())
 }
 
-/// Разбор русской буквы, включая удвоенные «аа», «бб».
-pub fn parse_russian(s: &str, upper: bool) -> Result<u32, NumberError> {
-    parse_letters(s, &RUSSIAN_LETTERS, upper)
+/// Разбор русской буквы по настройке документа. Запись, допустимая в объединении рядов
+/// ([`NumberingRules::SUPERSET`]), но не в выбранном ряду, — [`NumberError::NotInSeries`].
+pub fn parse_russian(s: &str, upper: bool, rules: NumberingRules) -> Result<u32, NumberError> {
+    match parse_letters(s, rules.alphabet(), upper, rules.max_repeat()) {
+        Err(NumberError::Parse) if !rules.is_default() => {
+            let sup = NumberingRules::SUPERSET;
+            if parse_letters(s, sup.alphabet(), upper, sup.max_repeat()).is_ok() {
+                Err(NumberError::NotInSeries)
+            } else {
+                Err(NumberError::Parse)
+            }
+        }
+        r => r,
+    }
 }
 
 /// «a», «b»… ; после «z» — «aa», «bb».
 pub fn format_latin(n: u32, upper: bool) -> Result<String, NumberError> {
-    format_letters(n, &LATIN_LETTERS, upper)
+    format_letters(n, &LATIN_LETTERS, upper, MAX_LETTER_REPEAT)
 }
 
 /// Разбор латинской буквы, включая удвоенные.
 pub fn parse_latin(s: &str, upper: bool) -> Result<u32, NumberError> {
-    parse_letters(s, &LATIN_LETTERS, upper)
+    parse_letters(s, &LATIN_LETTERS, upper, MAX_LETTER_REPEAT)
 }
 
 // ---------- вставки ----------
@@ -298,7 +405,11 @@ fn base_format_ok(f: NumberFormat) -> bool {
 }
 
 /// Текст основы в ряду `f`; у однозначных рядов — ровно один элемент.
-fn format_base(f: NumberFormat, base: &[u32]) -> Result<String, NumberError> {
+fn format_base(
+    f: NumberFormat,
+    base: &[u32],
+    rules: NumberingRules,
+) -> Result<String, NumberError> {
     if !base_format_ok(f) {
         return Err(NumberError::Unsupported);
     }
@@ -306,13 +417,13 @@ fn format_base(f: NumberFormat, base: &[u32]) -> Result<String, NumberError> {
         return format_multi(base);
     }
     match base {
-        [n] => format_label(f, &Label::Single(*n)),
+        [n] => format_label(f, &Label::Single(*n), rules),
         _ => Err(NumberError::OutOfRange),
     }
 }
 
-fn parse_base(f: NumberFormat, s: &str) -> Result<Vec<u32>, NumberError> {
-    match parse_label(f, s)? {
+fn parse_base(f: NumberFormat, s: &str, rules: NumberingRules) -> Result<Vec<u32>, NumberError> {
+    match parse_label(f, s, rules)? {
         Label::Single(n) => Ok(vec![n]),
         Label::Multi(p) => Ok(p),
         Label::Insert { .. } => Err(NumberError::Unsupported),
@@ -330,9 +441,9 @@ const BASE_GUESS: [NumberFormat; 7] = [
     NumberFormat::RomanLower,
 ];
 
-fn parse_base_any(s: &str) -> Result<(NumberFormat, Vec<u32>), NumberError> {
+fn parse_base_any(s: &str, rules: NumberingRules) -> Result<(NumberFormat, Vec<u32>), NumberError> {
     for f in BASE_GUESS {
-        if let Ok(b) = parse_base(f, s) {
+        if let Ok(b) = parse_base(f, s, rules) {
             return Ok((f, b));
         }
     }
@@ -341,7 +452,13 @@ fn parse_base_any(s: &str) -> Result<(NumberFormat, Vec<u32>), NumberError> {
 
 /// Каноническая запись вставки с десятичной основой «5(1)» / «2.3(2)» (п. 53).
 pub fn format_insert(base: &[u32], n: u32) -> Result<String, NumberError> {
-    format_insert_of(NumberFormat::DecimalMulti, base, n, InsertStyle::Brackets)
+    format_insert_of(
+        NumberFormat::DecimalMulti,
+        base,
+        n,
+        InsertStyle::Brackets,
+        NumberingRules::SUPERSET,
+    )
 }
 
 /// Запись вставки с десятичной основой в заданном виде: «5(1)» или «5¹» (`insert_style`, ED-3).
@@ -350,7 +467,13 @@ pub fn format_insert_styled(
     n: u32,
     style: InsertStyle,
 ) -> Result<String, NumberError> {
-    format_insert_of(NumberFormat::DecimalMulti, base, n, style)
+    format_insert_of(
+        NumberFormat::DecimalMulti,
+        base,
+        n,
+        style,
+        NumberingRules::SUPERSET,
+    )
 }
 
 /// Запись вставки с основой любого ряда: «в(1)», «IV¹».
@@ -359,8 +482,9 @@ pub fn format_insert_of(
     base: &[u32],
     n: u32,
     style: InsertStyle,
+    rules: NumberingRules,
 ) -> Result<String, NumberError> {
-    let b = format_base(base_format, base)?;
+    let b = format_base(base_format, base, rules)?;
     match style {
         InsertStyle::Brackets => Ok(format!("{b}({})", format_decimal(n)?)),
         InsertStyle::Superscript => {
@@ -407,12 +531,16 @@ pub fn parse_insert(s: &str) -> Result<(Vec<u32>, u32, InsertStyle), NumberError
 
 /// Разбор вставки, когда ряд основы известен.
 /// Десятичная основа всегда возвращается как `DecimalMulti` (каноническая форма).
-pub fn parse_insert_with(base_format: NumberFormat, s: &str) -> Result<InsertParts, NumberError> {
+pub fn parse_insert_with(
+    base_format: NumberFormat,
+    s: &str,
+    rules: NumberingRules,
+) -> Result<InsertParts, NumberError> {
     let (base, n, style) = split_insert(s)?;
     let base_format = canonical_base_format(base_format);
     Ok(InsertParts {
         base_format,
-        base: parse_base(base_format, base)?,
+        base: parse_base(base_format, base, rules)?,
         n,
         style,
     })
@@ -422,9 +550,9 @@ pub fn parse_insert_with(base_format: NumberFormat, s: &str) -> Result<InsertPar
 ///
 /// Только для распознавания при импорте; для номеров модели — [`parse_number`] (ряд основы
 /// там известен, а не угадывается).
-pub fn parse_insert_any(s: &str) -> Result<InsertParts, NumberError> {
+pub fn parse_insert_any(s: &str, rules: NumberingRules) -> Result<InsertParts, NumberError> {
     let (base, n, style) = split_insert(s)?;
-    let (base_format, base) = parse_base_any(base)?;
+    let (base_format, base) = parse_base_any(base, rules)?;
     Ok(InsertParts {
         base_format,
         base,
@@ -435,17 +563,18 @@ pub fn parse_insert_any(s: &str) -> Result<InsertParts, NumberError> {
 
 /// Следующая вставка в каноническом виде: «5» → «5(1)», «5(1)» → «5(2)», «в» → «в(1)»,
 /// «IV¹» → «IV(2)». Ряд основы определяется по знакам.
-pub fn next_insert(label: &str) -> Result<String, NumberError> {
-    match parse_insert_any(label) {
+pub fn next_insert(label: &str, rules: NumberingRules) -> Result<String, NumberError> {
+    match parse_insert_any(label, rules) {
         Ok(p) => format_insert_of(
             p.base_format,
             &p.base,
             p.n.checked_add(1).ok_or(NumberError::OutOfRange)?,
             InsertStyle::Brackets,
+            rules,
         ),
         Err(_) => {
-            let (f, base) = parse_base_any(label)?;
-            format_insert_of(f, &base, 1, InsertStyle::Brackets)
+            let (f, base) = parse_base_any(label, rules)?;
+            format_insert_of(f, &base, 1, InsertStyle::Brackets, rules)
         }
     }
 }
@@ -454,12 +583,16 @@ pub fn next_insert(label: &str) -> Result<String, NumberError> {
 
 /// Текст номера по значению и формату (без знака после номера — он в `CeNumber.suffix`).
 /// Вставки пишутся канонически — «5(1)».
-pub fn format_label(format: NumberFormat, label: &Label) -> Result<String, NumberError> {
+pub fn format_label(
+    format: NumberFormat,
+    label: &Label,
+    rules: NumberingRules,
+) -> Result<String, NumberError> {
     match (format, label) {
         (NumberFormat::Decimal, Label::Single(n)) => format_decimal(*n),
         (NumberFormat::DecimalMulti, Label::Multi(p)) => format_multi(p),
-        (NumberFormat::RussianLower, Label::Single(n)) => format_russian(*n, false),
-        (NumberFormat::RussianUpper, Label::Single(n)) => format_russian(*n, true),
+        (NumberFormat::RussianLower, Label::Single(n)) => format_russian(*n, false, rules),
+        (NumberFormat::RussianUpper, Label::Single(n)) => format_russian(*n, true, rules),
         (NumberFormat::LatinLower, Label::Single(n)) => format_latin(*n, false),
         (NumberFormat::LatinUpper, Label::Single(n)) => format_latin(*n, true),
         (NumberFormat::RomanUpper, Label::Single(n)) => format_roman(*n, true),
@@ -471,7 +604,7 @@ pub fn format_label(format: NumberFormat, label: &Label) -> Result<String, Numbe
                 base,
                 n,
             },
-        ) => format_insert_of(*base_format, base, *n, InsertStyle::Brackets),
+        ) => format_insert_of(*base_format, base, *n, InsertStyle::Brackets, rules),
         _ => Err(NumberError::Unsupported),
     }
 }
@@ -479,18 +612,22 @@ pub fn format_label(format: NumberFormat, label: &Label) -> Result<String, Numbe
 /// Разбор текста номера в заданном формате. Для `Insert` принимает обе записи, ряд основы
 /// определяется по знакам ([`parse_insert_any`]). Для `Insert` — только для распознавания
 /// при импорте; для номеров модели — [`parse_number`].
-pub fn parse_label(format: NumberFormat, s: &str) -> Result<Label, NumberError> {
+pub fn parse_label(
+    format: NumberFormat,
+    s: &str,
+    rules: NumberingRules,
+) -> Result<Label, NumberError> {
     Ok(match format {
         NumberFormat::Decimal => Label::Single(parse_decimal(s)?),
         NumberFormat::DecimalMulti => Label::Multi(parse_multi(s)?),
-        NumberFormat::RussianLower => Label::Single(parse_russian(s, false)?),
-        NumberFormat::RussianUpper => Label::Single(parse_russian(s, true)?),
+        NumberFormat::RussianLower => Label::Single(parse_russian(s, false, rules)?),
+        NumberFormat::RussianUpper => Label::Single(parse_russian(s, true, rules)?),
         NumberFormat::LatinLower => Label::Single(parse_latin(s, false)?),
         NumberFormat::LatinUpper => Label::Single(parse_latin(s, true)?),
         NumberFormat::RomanUpper => Label::Single(parse_roman(s, true)?),
         NumberFormat::RomanLower => Label::Single(parse_roman(s, false)?),
         NumberFormat::Insert => {
-            let p = parse_insert_any(s)?;
+            let p = parse_insert_any(s, rules)?;
             Label::Insert {
                 base_format: p.base_format,
                 base: p.base,
@@ -504,31 +641,44 @@ pub fn parse_label(format: NumberFormat, s: &str) -> Result<Label, NumberError> 
 /// Разбор номера модели: для `Insert` ряд основы берётся из `insert_base_format` (нет поля —
 /// десятичная основа), иначе по `format`. В отличие от [`parse_label`] не угадывает ряд:
 /// «C(1)» при `romanUpper`-основе — римское 100, при `latinUpper` — «C».
-pub fn parse_number(n: &CeNumber) -> Result<Label, NumberError> {
+pub fn parse_number(n: &CeNumber, rules: NumberingRules) -> Result<Label, NumberError> {
     if n.format == NumberFormat::Insert {
         let p = parse_insert_with(
             n.insert_base_format.unwrap_or(NumberFormat::DecimalMulti),
             &n.text,
+            rules,
         )?;
         Ok(Label::insert(p.base_format, p.base, p.n))
     } else {
-        parse_label(n.format, &n.text)
+        parse_label(n.format, &n.text, rules)
     }
 }
 
 /// Следующее значение в ряду. Для букв при исчерпании ряда («я» у русского, «z» у латинского)
 /// — [`NumberError::Overflow`] (п. 19: дальше цифры, переход делает вызывающий); у римских
 /// после 3999 — `OutOfRange`. Для `Insert` — следующая вставка той же основы.
-pub fn next_label(format: NumberFormat, label: &Label) -> Result<Label, NumberError> {
+pub fn next_label(
+    format: NumberFormat,
+    label: &Label,
+    rules: NumberingRules,
+) -> Result<Label, NumberError> {
     // Проверка соответствия формату — через форматирование текущего значения.
-    format_label(format, label)?;
+    format_label(format, label, rules)?;
     let inc = |n: u32| n.checked_add(1).ok_or(NumberError::OutOfRange);
     Ok(match (format, label) {
         (NumberFormat::RussianLower | NumberFormat::RussianUpper, Label::Single(n)) => {
-            if *n >= RUSSIAN_LEN {
-                return Err(NumberError::Overflow);
+            let next = inc(*n)?;
+            match rules.letters_overflow {
+                // «Цифры»: после последней буквы ряда — цифровая нумерация (п. 19).
+                LettersOverflow::Digits if *n >= rules.russian_len() => {
+                    return Err(NumberError::Overflow);
+                }
+                // «Удвоенные»: «я» → «аа»; за пределом повторов — OutOfRange.
+                _ => {
+                    format_label(format, &Label::Single(next), rules)?;
+                }
             }
-            Label::Single(n + 1)
+            Label::Single(next)
         }
         (NumberFormat::LatinLower | NumberFormat::LatinUpper, Label::Single(n)) => {
             if *n >= LATIN_LEN {
@@ -538,7 +688,7 @@ pub fn next_label(format: NumberFormat, label: &Label) -> Result<Label, NumberEr
         }
         (_, Label::Single(n)) => {
             let next = inc(*n)?;
-            format_label(format, &Label::Single(next))?;
+            format_label(format, &Label::Single(next), rules)?;
             Label::Single(next)
         }
         (_, Label::Multi(p)) => {
@@ -564,8 +714,84 @@ pub fn next_label(format: NumberFormat, label: &Label) -> Result<Label, NumberEr
 }
 
 /// Следующий номер текстом: «а» → «б», «2.3» → «2.4», «IV» → «V».
-pub fn next_text(format: NumberFormat, s: &str) -> Result<String, NumberError> {
-    format_label(format, &next_label(format, &parse_label(format, s)?)?)
+pub fn next_text(
+    format: NumberFormat,
+    s: &str,
+    rules: NumberingRules,
+) -> Result<String, NumberError> {
+    let cur = parse_label(format, s, rules)?;
+    format_label(format, &next_label(format, &cur, rules)?, rules)
+}
+
+// ---------- настройка ряда: проверки и распознавание (S1-06a) ----------
+
+/// СЕ, номера которых допустимы в объединении рядов (иначе `validate()` отклонил бы документ),
+/// но не соответствуют `doc.numbering` («ы)» при ряде без «ы», «аа)» при «цифрах»). Мягкая
+/// проверка для интерфейса и VAL (этап 4), а не нарушение инварианта (ADR-0006, «Уточнения
+/// S1-06a»). Порядок — порядок обхода документа.
+pub fn rule_mismatches(doc: &Document) -> Vec<CeId> {
+    let mut out = Vec::new();
+    if doc.numbering.is_default() {
+        return out;
+    }
+    doc.walk(&mut |ce, _| {
+        if let Some(n) = &ce.number
+            && n.format != NumberFormat::Other
+            && parse_number(n, NumberingRules::SUPERSET).is_ok()
+            && parse_number(n, doc.numbering).is_err()
+        {
+            out.push(ce.id);
+        }
+    });
+    out
+}
+
+/// Результат [`infer_letter_rules`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LetterRulesGuess {
+    pub rules: NumberingRules,
+    /// Признаки противоречат друг другу («щ, э» в одном списке и «ы» в другом): взято
+    /// умолчание, нужна находка PARSE-3 `letterSeriesMixed`.
+    pub conflict: bool,
+}
+
+/// Русская буква номера «а», «бб», «Я»: `(буква в нижнем регистре, число повторов)`.
+fn russian_letter(s: &str) -> Option<(char, usize)> {
+    let mut it = s.chars();
+    let first = it.next()?;
+    let count = 1 + it.clone().count();
+    if it.any(|c| c != first) {
+        return None;
+    }
+    let lower = first.to_lowercase().next()?;
+    RUSSIAN_LETTERS.contains(&lower).then_some((lower, count))
+}
+
+/// Вывод настройки ряда из ручных номеров документа (S1-15): `lists` — тексты номеров
+/// соседних СЕ одного списка по порядку. Есть «ы» — Word; в каком-либо списке за «щ» сразу
+/// идёт «э» и «ы» нигде нет — «без ы»; оба признака — конфликт и умолчание. «Удвоенные»
+/// — умолчание (с удвоениями или без), «цифры» из документа не выводятся (неотличимы).
+pub fn infer_letter_rules<'a>(lists: impl IntoIterator<Item = &'a [&'a str]>) -> LetterRulesGuess {
+    let (mut yeru, mut skip) = (false, false);
+    for list in lists {
+        let letters: Vec<Option<(char, usize)>> = list.iter().map(|s| russian_letter(s)).collect();
+        yeru |= letters.iter().flatten().any(|(c, _)| *c == 'ы');
+        skip |= letters
+            .windows(2)
+            .any(|w| matches!(w, [Some(('щ', a)), Some(('э', b))] if a == b));
+    }
+    let rules = NumberingRules {
+        russian_alphabet: if skip && !yeru {
+            RussianAlphabet::WithoutYeru
+        } else {
+            RussianAlphabet::Word
+        },
+        letters_overflow: LettersOverflow::Doubled,
+    };
+    LetterRulesGuess {
+        rules,
+        conflict: yeru && skip,
+    }
 }
 
 // ---------- подсчёт абзацев ----------
@@ -620,43 +846,103 @@ mod tests {
     use proptest::prelude::*;
 
     fn rt(format: NumberFormat, label: Label) {
-        let s = format_label(format, &label).unwrap();
-        assert_eq!(parse_label(format, &s).unwrap(), label, "{s}");
+        let s = format_label(format, &label, NumberingRules::SUPERSET).unwrap();
+        assert_eq!(
+            parse_label(format, &s, NumberingRules::SUPERSET).unwrap(),
+            label,
+            "{s}"
+        );
     }
 
     #[test]
     fn russian_series() {
-        assert_eq!(format_russian(1, false).unwrap(), "а");
-        assert_eq!(format_russian(6, false).unwrap(), "е");
-        assert_eq!(format_russian(7, false).unwrap(), "ж"); // «ё» пропущена
-        assert_eq!(format_russian(10, false).unwrap(), "к"); // «й» пропущена
-        assert_eq!(format_russian(11, false).unwrap(), "л");
-        assert_eq!(format_russian(29, false).unwrap(), "я");
-        assert_eq!(format_russian(30, false).unwrap(), "аа");
-        assert_eq!(format_russian(31, false).unwrap(), "бб");
-        assert_eq!(format_russian(58, false).unwrap(), "яя");
-        assert_eq!(format_russian(59, false).unwrap(), "ааа");
-        assert_eq!(format_russian(2, true).unwrap(), "Б");
-        assert_eq!(parse_russian("аа", false), Ok(30));
-        assert_eq!(parse_russian("бб", false), Ok(31));
-        assert_eq!(parse_russian("ё", false), Err(NumberError::Parse));
-        assert_eq!(parse_russian("ь", false), Err(NumberError::Parse));
-        assert_eq!(parse_russian("аб", false), Err(NumberError::Parse));
-        assert_eq!(parse_russian("А", false), Err(NumberError::Parse));
-        assert_eq!(parse_russian("а", true), Err(NumberError::Parse));
-        assert_eq!(parse_russian("", false), Err(NumberError::Parse));
+        assert_eq!(
+            format_russian(1, false, NumberingRules::SUPERSET).unwrap(),
+            "а"
+        );
+        assert_eq!(
+            format_russian(6, false, NumberingRules::SUPERSET).unwrap(),
+            "е"
+        );
+        assert_eq!(
+            format_russian(7, false, NumberingRules::SUPERSET).unwrap(),
+            "ж"
+        ); // «ё» пропущена
+        assert_eq!(
+            format_russian(10, false, NumberingRules::SUPERSET).unwrap(),
+            "к"
+        ); // «й» пропущена
+        assert_eq!(
+            format_russian(11, false, NumberingRules::SUPERSET).unwrap(),
+            "л"
+        );
+        assert_eq!(
+            format_russian(29, false, NumberingRules::SUPERSET).unwrap(),
+            "я"
+        );
+        assert_eq!(
+            format_russian(30, false, NumberingRules::SUPERSET).unwrap(),
+            "аа"
+        );
+        assert_eq!(
+            format_russian(31, false, NumberingRules::SUPERSET).unwrap(),
+            "бб"
+        );
+        assert_eq!(
+            format_russian(58, false, NumberingRules::SUPERSET).unwrap(),
+            "яя"
+        );
+        assert_eq!(
+            format_russian(59, false, NumberingRules::SUPERSET).unwrap(),
+            "ааа"
+        );
+        assert_eq!(
+            format_russian(2, true, NumberingRules::SUPERSET).unwrap(),
+            "Б"
+        );
+        assert_eq!(parse_russian("аа", false, NumberingRules::SUPERSET), Ok(30));
+        assert_eq!(parse_russian("бб", false, NumberingRules::SUPERSET), Ok(31));
+        assert_eq!(
+            parse_russian("ё", false, NumberingRules::SUPERSET),
+            Err(NumberError::Parse)
+        );
+        assert_eq!(
+            parse_russian("ь", false, NumberingRules::SUPERSET),
+            Err(NumberError::Parse)
+        );
+        assert_eq!(
+            parse_russian("аб", false, NumberingRules::SUPERSET),
+            Err(NumberError::Parse)
+        );
+        assert_eq!(
+            parse_russian("А", false, NumberingRules::SUPERSET),
+            Err(NumberError::Parse)
+        );
+        assert_eq!(
+            parse_russian("а", true, NumberingRules::SUPERSET),
+            Err(NumberError::Parse)
+        );
+        assert_eq!(
+            parse_russian("", false, NumberingRules::SUPERSET),
+            Err(NumberError::Parse)
+        );
     }
 
     #[test]
     fn russian_overflow_at_30th() {
         let f = NumberFormat::RussianLower;
-        assert_eq!(next_text(f, "а").unwrap(), "б");
-        assert_eq!(next_text(f, "э").unwrap(), "ю");
-        assert_eq!(next_text(f, "ю").unwrap(), "я");
-        assert_eq!(next_text(f, "я"), Err(NumberError::Overflow));
-        assert_eq!(next_text(f, "аа"), Err(NumberError::Overflow));
+        assert_eq!(next_text(f, "а", NumberingRules::SUPERSET).unwrap(), "б");
+        assert_eq!(next_text(f, "э", NumberingRules::SUPERSET).unwrap(), "ю");
+        assert_eq!(next_text(f, "ю", NumberingRules::SUPERSET).unwrap(), "я");
+        // По умолчанию (как Word) после «я» — «аа»; Overflow только при настройке «цифры».
+        assert_eq!(next_text(f, "я", NumberingRules::SUPERSET).unwrap(), "аа");
+        let digits = NumberingRules {
+            letters_overflow: LettersOverflow::Digits,
+            ..NumberingRules::SUPERSET
+        };
+        assert_eq!(next_text(f, "я", digits), Err(NumberError::Overflow));
         assert_eq!(
-            next_text(NumberFormat::LatinLower, "z"),
+            next_text(NumberFormat::LatinLower, "z", NumberingRules::SUPERSET),
             Err(NumberError::Overflow)
         );
     }
@@ -673,9 +959,16 @@ mod tests {
         }
         assert_eq!(parse_roman("iv", false), Ok(4));
         assert!(parse_roman("IV", false).is_err());
-        assert_eq!(next_text(NumberFormat::RomanUpper, "IV").unwrap(), "V");
         assert_eq!(
-            next_text(NumberFormat::RomanUpper, "MMMCMXCIX"),
+            next_text(NumberFormat::RomanUpper, "IV", NumberingRules::SUPERSET).unwrap(),
+            "V"
+        );
+        assert_eq!(
+            next_text(
+                NumberFormat::RomanUpper,
+                "MMMCMXCIX",
+                NumberingRules::SUPERSET
+            ),
             Err(NumberError::OutOfRange)
         );
     }
@@ -687,10 +980,18 @@ mod tests {
             assert!(parse_multi(bad).is_err(), "{bad}");
         }
         assert_eq!(
-            next_text(NumberFormat::DecimalMulti, "2.3.9").unwrap(),
+            next_text(
+                NumberFormat::DecimalMulti,
+                "2.3.9",
+                NumberingRules::SUPERSET
+            )
+            .unwrap(),
             "2.3.10"
         );
-        assert_eq!(next_text(NumberFormat::Decimal, "9").unwrap(), "10");
+        assert_eq!(
+            next_text(NumberFormat::Decimal, "9", NumberingRules::SUPERSET).unwrap(),
+            "10"
+        );
         assert_eq!(parse_decimal("99999999999"), Err(NumberError::Parse));
     }
 
@@ -720,21 +1021,31 @@ mod tests {
         for bad in ["5", "5()", "(1)", "5(0)", "5(1", "¹", "5(a)", "5¹x"] {
             assert!(parse_insert(bad).is_err(), "{bad}");
         }
-        assert_eq!(next_insert("5").unwrap(), "5(1)");
-        assert_eq!(next_insert("5(1)").unwrap(), "5(2)");
-        assert_eq!(next_insert("5¹").unwrap(), "5(2)");
-        assert_eq!(next_insert("5(9)").unwrap(), "5(10)");
-        assert!(next_insert("ё").is_err());
+        assert_eq!(next_insert("5", NumberingRules::SUPERSET).unwrap(), "5(1)");
+        assert_eq!(
+            next_insert("5(1)", NumberingRules::SUPERSET).unwrap(),
+            "5(2)"
+        );
+        assert_eq!(next_insert("5¹", NumberingRules::SUPERSET).unwrap(), "5(2)");
+        assert_eq!(
+            next_insert("5(9)", NumberingRules::SUPERSET).unwrap(),
+            "5(10)"
+        );
+        assert!(next_insert("ё", NumberingRules::SUPERSET).is_err());
     }
 
     #[test]
     fn mismatch_and_other() {
         assert_eq!(
-            format_label(NumberFormat::Decimal, &Label::Multi(vec![1])),
+            format_label(
+                NumberFormat::Decimal,
+                &Label::Multi(vec![1]),
+                NumberingRules::SUPERSET
+            ),
             Err(NumberError::Unsupported)
         );
         assert_eq!(
-            parse_label(NumberFormat::Other, "1"),
+            parse_label(NumberFormat::Other, "1", NumberingRules::SUPERSET),
             Err(NumberError::Unsupported)
         );
     }
@@ -752,8 +1063,8 @@ mod tests {
             rt(NumberFormat::Insert, Label::Insert { base_format: NumberFormat::DecimalMulti, base: parts.clone(), n: m });
             rt(NumberFormat::LatinUpper, Label::Single(k.min(26 * 9)));
             for (bf, bv) in [(NumberFormat::RussianLower, k), (NumberFormat::RussianUpper, k), (NumberFormat::LatinLower, k.min(26 * 9)), (NumberFormat::RomanUpper, n)] {
-                let s = format_insert_of(bf, &[bv], m, InsertStyle::Brackets).unwrap();
-                let p = parse_insert_with(bf, &s).unwrap();
+                let s = format_insert_of(bf, &[bv], m, InsertStyle::Brackets, NumberingRules::SUPERSET).unwrap();
+                let p = parse_insert_with(bf, &s, NumberingRules::SUPERSET).unwrap();
                 prop_assert_eq!((p.base_format, p.base, p.n), (bf, vec![bv], m));
             }
             let s = format_insert_styled(&parts, m, InsertStyle::Superscript).unwrap();
@@ -763,7 +1074,7 @@ mod tests {
         #[test]
         fn next_is_successor(k in 1u32..29) {
             let f = NumberFormat::RussianLower;
-            let next = next_label(f, &Label::Single(k)).unwrap();
+            let next = next_label(f, &Label::Single(k), NumberingRules::SUPERSET).unwrap();
             prop_assert_eq!(next, Label::Single(k + 1));
         }
 
@@ -771,7 +1082,7 @@ mod tests {
         fn parse_never_panics(s in "\\PC{0,12}") {
             for f in [NumberFormat::Decimal, NumberFormat::DecimalMulti, NumberFormat::RussianLower,
                 NumberFormat::RomanUpper, NumberFormat::LatinLower, NumberFormat::Insert] {
-                let _ = parse_label(f, &s);
+                let _ = parse_label(f, &s, NumberingRules::SUPERSET);
             }
         }
     }
@@ -866,18 +1177,30 @@ mod review_tests {
 
     #[test]
     fn letter_inserts_and_roman_inserts() {
-        assert_eq!(next_insert("а").unwrap(), "а(1)");
-        assert_eq!(next_insert("в(1)").unwrap(), "в(2)");
-        assert_eq!(next_insert("а¹").unwrap(), "а(2)");
-        assert_eq!(next_insert("IV").unwrap(), "IV(1)");
-        assert_eq!(next_insert("IV(1)").unwrap(), "IV(2)");
-        assert_eq!(next_insert("IV¹").unwrap(), "IV(2)");
-        let p = parse_insert_any("в(1)").unwrap();
+        assert_eq!(next_insert("а", NumberingRules::SUPERSET).unwrap(), "а(1)");
+        assert_eq!(
+            next_insert("в(1)", NumberingRules::SUPERSET).unwrap(),
+            "в(2)"
+        );
+        assert_eq!(next_insert("а¹", NumberingRules::SUPERSET).unwrap(), "а(2)");
+        assert_eq!(
+            next_insert("IV", NumberingRules::SUPERSET).unwrap(),
+            "IV(1)"
+        );
+        assert_eq!(
+            next_insert("IV(1)", NumberingRules::SUPERSET).unwrap(),
+            "IV(2)"
+        );
+        assert_eq!(
+            next_insert("IV¹", NumberingRules::SUPERSET).unwrap(),
+            "IV(2)"
+        );
+        let p = parse_insert_any("в(1)", NumberingRules::SUPERSET).unwrap();
         assert_eq!(
             (p.base_format, p.base.clone(), p.n),
             (NumberFormat::RussianLower, vec![3], 1)
         );
-        let p = parse_insert_any("IV¹").unwrap();
+        let p = parse_insert_any("IV¹", NumberingRules::SUPERSET).unwrap();
         assert_eq!(p.base_format, NumberFormat::RomanUpper);
         assert_eq!(p.style, InsertStyle::Superscript);
         assert_eq!(
@@ -885,47 +1208,68 @@ mod review_tests {
                 NumberFormat::RussianLower,
                 &[1],
                 1,
-                InsertStyle::Superscript
+                InsertStyle::Superscript,
+                NumberingRules::SUPERSET
             )
             .unwrap(),
             "а¹"
         );
         // Явный ряд снимает неоднозначность «i» (латиница) и «I» (римское).
-        let p = parse_insert_with(NumberFormat::RomanLower, "i(1)").unwrap();
+        let p =
+            parse_insert_with(NumberFormat::RomanLower, "i(1)", NumberingRules::SUPERSET).unwrap();
         assert_eq!(p.base, vec![1]);
-        let l = parse_label(NumberFormat::Insert, "в(1)").unwrap();
-        assert_eq!(format_label(NumberFormat::Insert, &l).unwrap(), "в(1)");
-        assert!(format_insert_of(NumberFormat::Insert, &[1], 1, InsertStyle::Brackets).is_err());
+        let l = parse_label(NumberFormat::Insert, "в(1)", NumberingRules::SUPERSET).unwrap();
+        assert_eq!(
+            format_label(NumberFormat::Insert, &l, NumberingRules::SUPERSET).unwrap(),
+            "в(1)"
+        );
+        assert!(
+            format_insert_of(
+                NumberFormat::Insert,
+                &[1],
+                1,
+                InsertStyle::Brackets,
+                NumberingRules::SUPERSET
+            )
+            .is_err()
+        );
         assert!(
             format_insert_of(
                 NumberFormat::RussianLower,
                 &[1, 2],
                 1,
-                InsertStyle::Brackets
+                InsertStyle::Brackets,
+                NumberingRules::SUPERSET
             )
             .is_err()
         );
-        assert!(parse_insert_any("ё(1)").is_err());
+        assert!(parse_insert_any("ё(1)", NumberingRules::SUPERSET).is_err());
     }
 
     #[test]
     fn latin_upper_and_canonical_letters() {
         assert_eq!(format_latin(2, true).unwrap(), "B");
-        assert_eq!(next_text(NumberFormat::LatinUpper, "Y").unwrap(), "Z");
         assert_eq!(
-            next_text(NumberFormat::LatinUpper, "Z"),
+            next_text(NumberFormat::LatinUpper, "Y", NumberingRules::SUPERSET).unwrap(),
+            "Z"
+        );
+        assert_eq!(
+            next_text(NumberFormat::LatinUpper, "Z", NumberingRules::SUPERSET),
             Err(NumberError::Overflow)
         );
         assert_eq!(
-            next_text(NumberFormat::RussianUpper, "Я"),
-            Err(NumberError::Overflow)
+            next_text(NumberFormat::RussianUpper, "Я", NumberingRules::SUPERSET).unwrap(),
+            "АА"
         );
         for bad in ["\u{130}", "\u{212A}", "ß", "ǅ"] {
             assert!(parse_latin(bad, true).is_err(), "{bad:?}");
             assert!(parse_latin(bad, false).is_err(), "{bad:?}");
-            assert!(parse_russian(bad, true).is_err(), "{bad:?}");
+            assert!(
+                parse_russian(bad, true, NumberingRules::SUPERSET).is_err(),
+                "{bad:?}"
+            );
         }
-        assert_eq!(parse_russian("Я", true), Ok(29));
+        assert_eq!(parse_russian("Я", true, NumberingRules::SUPERSET), Ok(29));
     }
 
     #[test]
@@ -934,7 +1278,7 @@ mod review_tests {
         assert_eq!(parse_multi("1.2.3.4.5.6.7.8.9.10"), Err(NumberError::Parse));
         assert_eq!(format_multi(&[1; 10]), Err(NumberError::OutOfRange));
         assert_eq!(parse_multi(&"1.".repeat(100_000)), Err(NumberError::Parse));
-        assert!(parse_russian(&"а".repeat(100_000), false).is_err());
+        assert!(parse_russian(&"а".repeat(100_000), false, NumberingRules::SUPERSET).is_err());
     }
 
     #[test]
@@ -1006,7 +1350,7 @@ mod review_tests {
                 NumberFormat::Insert,
                 NumberFormat::Other,
             ] {
-                let _ = parse_label(f, s);
+                let _ = parse_label(f, s, NumberingRules::SUPERSET);
             }
         }
     }
@@ -1035,7 +1379,7 @@ mod parse_number_tests {
     fn base_format_decides_c_insert() {
         let roman = num("C(1)", NumberFormat::Insert, Some(NumberFormat::RomanUpper));
         assert_eq!(
-            parse_number(&roman).unwrap(),
+            parse_number(&roman, NumberingRules::SUPERSET).unwrap(),
             Label::Insert {
                 base_format: NumberFormat::RomanUpper,
                 base: vec![100],
@@ -1044,7 +1388,7 @@ mod parse_number_tests {
         );
         let latin = num("C(1)", NumberFormat::Insert, Some(NumberFormat::LatinUpper));
         assert_eq!(
-            parse_number(&latin).unwrap(),
+            parse_number(&latin, NumberingRules::SUPERSET).unwrap(),
             Label::Insert {
                 base_format: NumberFormat::LatinUpper,
                 base: vec![3],
@@ -1052,11 +1396,15 @@ mod parse_number_tests {
             }
         );
         assert_eq!(
-            parse_insert_any("C(1)").unwrap().base_format,
+            parse_insert_any("C(1)", NumberingRules::SUPERSET)
+                .unwrap()
+                .base_format,
             NumberFormat::RomanUpper
         );
         assert_eq!(
-            parse_insert_any("i(1)").unwrap().base_format,
+            parse_insert_any("i(1)", NumberingRules::SUPERSET)
+                .unwrap()
+                .base_format,
             NumberFormat::LatinLower
         );
     }
@@ -1064,14 +1412,29 @@ mod parse_number_tests {
     #[test]
     fn decimal_base_is_canonical() {
         let n = num("5(2)", NumberFormat::Insert, None);
-        let l = parse_number(&n).unwrap();
+        let l = parse_number(&n, NumberingRules::SUPERSET).unwrap();
         assert_eq!(l, Label::insert(NumberFormat::Decimal, vec![5], 2));
-        assert_eq!(l, parse_label(NumberFormat::Insert, "5(2)").unwrap());
-        let p = parse_insert_with(NumberFormat::Decimal, "5(2)").unwrap();
+        assert_eq!(
+            l,
+            parse_label(NumberFormat::Insert, "5(2)", NumberingRules::SUPERSET).unwrap()
+        );
+        let p = parse_insert_with(NumberFormat::Decimal, "5(2)", NumberingRules::SUPERSET).unwrap();
         assert_eq!(p.base_format, NumberFormat::DecimalMulti);
-        assert_eq!(format_label(NumberFormat::Insert, &l).unwrap(), "5(2)");
+        assert_eq!(
+            format_label(NumberFormat::Insert, &l, NumberingRules::SUPERSET).unwrap(),
+            "5(2)"
+        );
         let plain = num("2.3", NumberFormat::DecimalMulti, None);
-        assert_eq!(parse_number(&plain).unwrap(), Label::Multi(vec![2, 3]));
-        assert!(parse_number(&num("x", NumberFormat::Decimal, None)).is_err());
+        assert_eq!(
+            parse_number(&plain, NumberingRules::SUPERSET).unwrap(),
+            Label::Multi(vec![2, 3])
+        );
+        assert!(
+            parse_number(
+                &num("x", NumberFormat::Decimal, None),
+                NumberingRules::SUPERSET
+            )
+            .is_err()
+        );
     }
 }

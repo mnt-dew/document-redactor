@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ce::Ce;
 use crate::ids::HfId;
+use crate::numbering::NumberingRules;
 use crate::props::{Emu, mm};
 
 /// Текущая версия формата `document.json`, `meta.json`, `styles.json` (ADR-0007 п. 3).
@@ -189,6 +190,10 @@ pub struct Document {
     pub even_and_odd_headers: bool,
     #[serde(default, skip_serializing_if = "LayoutCompat::is_default")]
     pub compat: LayoutCompat,
+    /// Ряд букв подпунктов (S1-06a): алфавит и что после последней буквы. Последнее поле;
+    /// при умолчании (ряд Word, «аа») не пишется.
+    #[serde(default, skip_serializing_if = "NumberingRules::is_default")]
+    pub numbering: NumberingRules,
 }
 
 impl Document {
@@ -202,6 +207,7 @@ impl Document {
             headers_footers: BTreeMap::new(),
             even_and_odd_headers: false,
             compat: LayoutCompat::default(),
+            numbering: NumberingRules::default(),
         }
     }
 
