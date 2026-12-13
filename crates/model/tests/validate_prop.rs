@@ -6,7 +6,10 @@ mod common;
 
 use common::{B, bold, number, sections_from_first_leaf};
 use proptest::prelude::*;
-use rdk_model::{Ce, CeId, CeKind, Cell, Document, Inline, VMerge};
+use rdk_model::{
+    AssetId, Ce, CeId, CeKind, CeStatus, Cell, Document, FieldKind, HeaderFooter, HfId, HfRefs,
+    Inline, LineRule, LineSpacing, ParagraphProps, RunProps, VMerge, mm,
+};
 
 /// Генератор корректного документа из последовательности выборов (исчерпанная
 /// последовательность даёт нули — минимальные варианты, поэтому построение конечно).
@@ -17,7 +20,39 @@ struct Gen<'a> {
     footnotes: Vec<Ce>,
 }
 
+const ASSET: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.png";
+
 impl Gen<'_> {
+    /// Статус и прямое форматирование: допустимы у любой СЕ (MODEL-4).
+    fn decorate(&mut self, ce: &mut Ce) {
+        ce.status = match self.n(5) {
+            1 => CeStatus::Repealed,
+            2 => CeStatus::Excluded,
+            _ => CeStatus::Active,
+        };
+        if self.n(3) == 3 {
+            ce.props = ParagraphProps {
+                indent_left: Some(mm(10)),
+                first_line: Some(-mm(5)),
+                space_before: Some(0),
+                space_after: Some(mm(6)),
+                line_spacing: Some(match self.n(2) {
+                    0 => LineSpacing::SINGLE,
+                    1 => LineSpacing {
+                        rule: LineRule::Exact,
+                        value: mm(6),
+                    },
+                    _ => LineSpacing {
+                        rule: LineRule::AtLeast,
+                        value: 1,
+                    },
+                }),
+                list_marker: Some("–".to_owned()),
+                ..ParagraphProps::default()
+            };
+        }
+    }
+
     /// Число от 0 до `max` включительно.
     fn n(&mut self, max: u8) -> u8 {
         let v = self.s.get(self.i).copied().unwrap_or(0);
@@ -26,8 +61,43 @@ impl Gen<'_> {
     }
 
     fn para(&mut self, notes: bool) -> Ce {
-        let mut content = match self.n(4) {
-            0 => vec![Inline::text("Текст.")],
+        let mut content = match self.n(8) {
+            5 => vec![
+                Inline::text("см. "),
+                Inline::Image {
+                    asset: AssetId::new(ASSET),
+                    width: mm(50),
+                    height: mm(30),
+                    alt: Some("схема".to_owned()),
+                },
+            ],
+            6 => vec![
+                Inline::Field {
+                    kind: FieldKind::Page,
+                    instruction: None,
+                    result: "1".to_owned(),
+                },
+                Inline::Field {
+                    kind: FieldKind::Other,
+                    instruction: Some("DATE".to_owned()),
+                    result: String::new(),
+                },
+            ],
+            7 => vec![
+                Inline::Text {
+                    text: "сайт".to_owned(),
+                    marks: RunProps {
+                        size: Some(28),
+                        color: Some("FF00A0".to_owned()),
+                        font: Some("Times New Roman".to_owned()),
+                        ..RunProps::default()
+                    },
+                    style: None,
+                    link: Some("https://example.com/a".to_owned()),
+                },
+                Inline::text(" и почта"),
+            ],
+            0 | 8.. => vec![Inline::text("Текст.")],
             1 => Vec::new(),
             2 => vec![Inline::text("Продавец "), bold("обязан"), Inline::text(":")],
             3 => vec![Inline::text("а"), Inline::Tab, Inline::text("б")],
@@ -40,7 +110,9 @@ impl Gen<'_> {
             self.footnotes
                 .push(Ce::with_children(id, CeKind::Footnote, vec![p]));
         }
-        Ce::paragraph(self.b.id(), content)
+        let mut p = Ce::paragraph(self.b.id(), content);
+        self.decorate(&mut p);
+        p
     }
 
     fn table(&mut self, depth: u32) -> Ce {
@@ -76,6 +148,10 @@ impl Gen<'_> {
             }
             let mut row = Ce::new(self.b.id(), CeKind::TableRow);
             row.cells = Some(cells);
+            if self.n(3) == 3 {
+                row.number = Some(number("1"));
+            }
+            self.decorate(&mut row);
             children.push(row);
         }
         Ce::with_children(self.b.id(), CeKind::Table, children)
@@ -100,6 +176,7 @@ impl Gen<'_> {
         }
         let mut ce = Ce::with_children(self.b.id(), CeKind::Subpoint, children);
         ce.number = Some(number("а"));
+        self.decorate(&mut ce);
         ce
     }
 
@@ -115,6 +192,7 @@ impl Gen<'_> {
         }
         let mut ce = Ce::with_children(self.b.id(), CeKind::Point, children);
         ce.number = Some(number("1"));
+        self.decorate(&mut ce);
         ce
     }
 
@@ -133,6 +211,10 @@ impl Gen<'_> {
         if ce.children.is_empty() || self.n(1) == 1 {
             ce.heading = Some(vec![Inline::text("Наименование")]);
         }
+        if self.n(2) == 2 {
+            ce.number = Some(number("I"));
+        }
+        self.decorate(&mut ce);
         ce
     }
 
@@ -170,6 +252,10 @@ impl Gen<'_> {
                 let children = self.zones(appendix_depth + 1);
                 let mut a = Ce::with_children(self.b.id(), CeKind::Appendix, children);
                 a.heading = Some(vec![Inline::text("Приложение")]);
+                if self.n(1) == 1 {
+                    a.number = Some(number("1"));
+                }
+                self.decorate(&mut a);
                 out.push(a);
             }
         }
@@ -191,11 +277,39 @@ fn gen_doc(seed: &[u8]) -> Document {
     d.body = g.zones(0);
     d.footnotes = std::mem::take(&mut g.footnotes);
     sections_from_first_leaf(&mut d);
-    // Иногда второй раздел — с последней листовой СЕ.
+    // Колонтитулы: номер страницы по центру.
+    for i in 0..g.n(2) {
+        let id = g.b.id();
+        let field = Inline::Field {
+            kind: FieldKind::Page,
+            instruction: None,
+            result: "1".to_owned(),
+        };
+        let mut p = Ce::paragraph(id, vec![field]);
+        p.props.align = Some(rdk_model::TextAlign::Center);
+        d.headers_footers
+            .insert(HfId::new(format!("h{i}")), HeaderFooter { blocks: vec![p] });
+    }
+    let hf_ids: Vec<HfId> = d.headers_footers.keys().cloned().collect();
+    if let Some(h) = hf_ids.first() {
+        d.sections[0].headers = HfRefs {
+            default: Some(h.clone()),
+            first: hf_ids.get(1).cloned(),
+            even: None,
+        };
+        d.sections[0].footers.default = Some(h.clone());
+        d.sections[0].title_page = g.n(1) == 1;
+    }
+    // Ещё до двух разделов — с более поздними листовыми СЕ (строго по порядку обхода).
     let leaves: Vec<CeId> = d.section_leaves().iter().map(|c| c.id).collect();
-    if leaves.len() > 1 && g.n(1) == 1 {
+    let mut at = 0usize;
+    for _ in 0..g.n(2) {
+        at += 1 + usize::from(g.n(3));
+        let Some(&id) = leaves.get(at) else { break };
         let mut s = d.sections[0].clone();
-        s.starts_at = leaves[leaves.len() - 1];
+        s.starts_at = id;
+        s.title_page = false;
+        s.page.margins.left = mm(20 + i32::from(g.n(10)));
         d.sections.push(s);
     }
     d
@@ -224,12 +338,42 @@ fn nth_mut(d: &mut Document, k: usize) -> &mut Ce {
     find(&mut d.body, k % total).unwrap()
 }
 
+fn unreferenced_note() -> Ce {
+    let p = Ce::paragraph(
+        CeId::parse("00000000-0000-4000-8000-fffffffffffc").unwrap(),
+        Vec::new(),
+    );
+    Ce::with_children(
+        CeId::parse("00000000-0000-4000-8000-fffffffffffb").unwrap(),
+        CeKind::Footnote,
+        vec![p],
+    )
+}
+
+/// Первая СЕ (абзац) в ячейке любой таблицы основного дерева.
+fn first_cell_ce(ces: &mut [Ce]) -> Option<&mut Ce> {
+    for c in ces {
+        if let Some(cells) = &mut c.cells
+            && let Some(p) = cells
+                .iter_mut()
+                .flat_map(|cell| cell.content.iter_mut())
+                .next()
+        {
+            return Some(p);
+        }
+        if let Some(found) = first_cell_ce(&mut c.children) {
+            return Some(found);
+        }
+    }
+    None
+}
+
 /// Порча, которая всегда нарушает хотя бы один инвариант.
 fn corrupt(d: &mut Document, how: u8, k: usize) {
     let other_id = d.body[0].id;
     let fresh = CeId::parse("00000000-0000-4000-8000-ffffffffffff").unwrap();
     let x = nth_mut(d, k);
-    match how % 7 {
+    match how % 11 {
         // Повтор UUID.
         0 => {
             if x.id == other_id {
@@ -281,6 +425,42 @@ fn corrupt(d: &mut Document, how: u8, k: usize) {
                 x.children.insert(0, note);
             }
         }
+        // Порча в ячейке таблицы.
+        7 => {
+            if let Some(c) = first_cell_ce(&mut d.body) {
+                c.content = Some(vec![Inline::text("и\u{0306}")]);
+            } else {
+                d.footnotes.push(unreferenced_note());
+            }
+        }
+        // Порча в сноске.
+        8 => {
+            if let Some(p) = d.footnotes.first_mut().and_then(|f| f.children.first_mut()) {
+                p.content = Some(vec![Inline::text("a\u{0007}")]);
+            } else {
+                d.footnotes.push(unreferenced_note());
+            }
+        }
+        // Порча в колонтитуле или ссылка на отсутствующий колонтитул.
+        9 => {
+            if let Some(p) = d
+                .headers_footers
+                .values_mut()
+                .next()
+                .and_then(|h| h.blocks.first_mut())
+            {
+                p.content = Some(vec![Inline::FootnoteRef { id: fresh }]);
+            } else {
+                d.sections[0].headers.default = Some(HfId::new("нет такого"));
+            }
+        }
+        // Значение вне диапазона.
+        10 => {
+            x.props.line_spacing = Some(LineSpacing {
+                rule: LineRule::Auto,
+                value: 0,
+            });
+        }
         // Сноска без ссылки.
         _ => {
             let p = Ce::paragraph(fresh, Vec::new());
@@ -300,6 +480,15 @@ proptest! {
     fn random_valid_tree_passes(seed in proptest::collection::vec(any::<u8>(), 0..400)) {
         let d = gen_doc(&seed);
         prop_assert_eq!(d.validate(), Ok(()));
+    }
+
+    #[test]
+    fn json_roundtrip_keeps_valid_tree(seed in proptest::collection::vec(any::<u8>(), 0..400)) {
+        let d = gen_doc(&seed);
+        let json = serde_json::to_string(&d).unwrap();
+        let back: Document = serde_json::from_str(&json).unwrap();
+        prop_assert_eq!(&back, &d);
+        prop_assert_eq!(back.validate(), Ok(()));
     }
 
     #[test]

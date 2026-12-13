@@ -11,6 +11,10 @@ use crate::props::{Emu, mm};
 /// Текущая версия формата `document.json`, `meta.json`, `styles.json` (ADR-0007 п. 3).
 pub const FORMAT_VERSION: u32 = 1;
 
+/// Наибольшая сторона страницы, поле или длина в модели: 10 ширин A4 (2 100 мм). Защита от
+/// враждебных значений при чтении `.rdk` (ADR-0007 п. 3.5); реальные документы — в разы меньше.
+pub const MAX_PAGE_SIDE: Emu = 10 * mm(210);
+
 /// Ориентация страницы.
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -41,11 +45,18 @@ pub struct PageSetup {
     pub height: Emu,
     pub orientation: Orientation,
     pub margins: Margins,
+    /// Расстояние от верхнего края страницы до верхнего колонтитула (`w:pgMar/@w:header`).
+    pub header_distance: Emu,
+    /// Расстояние от нижнего края страницы до нижнего колонтитула (`w:pgMar/@w:footer`).
+    pub footer_distance: Emu,
 }
 
 impl PageSetup {
     /// ТЗ 9; ГОСТ Р 7.0.97-2025 п. 6.1: A4 210 × 297 мм, поля: левое 30, правое 10,
-    /// верхнее 20, нижнее 20 мм.
+    /// верхнее 20, нижнее 20 мм. Верхний колонтитул (номер страницы по центру верхнего поля)
+    /// — на расстоянии 10 мм от края (ГОСТ, п. 3.2). Нижний колонтитул ГОСТом не
+    /// регламентируется; взято то же 10 мм: симметрично верхнему и целиком внутри нижнего
+    /// поля 20 мм.
     pub const fn gost_a4() -> Self {
         Self {
             width: mm(210),
@@ -57,15 +68,30 @@ impl PageSetup {
                 bottom: mm(20),
                 left: mm(30),
             },
+            header_distance: mm(10),
+            footer_distance: mm(10),
         }
     }
 
-    /// Размеры положительные, поля неотрицательные и оставляют место для текста.
+    /// Размеры положительные и не больше [`MAX_PAGE_SIDE`], поля и расстояния до колонтитулов
+    /// неотрицательные (и не больше [`MAX_PAGE_SIDE`]), поля оставляют место для текста.
     pub fn is_valid(&self) -> bool {
         let m = &self.margins;
+        let lens = [
+            m.top,
+            m.right,
+            m.bottom,
+            m.left,
+            self.header_distance,
+            self.footer_distance,
+        ];
         self.width > 0
             && self.height > 0
-            && [m.top, m.right, m.bottom, m.left].iter().all(|v| *v >= 0)
+            && self.width <= MAX_PAGE_SIDE
+            && self.height <= MAX_PAGE_SIDE
+            && lens.iter().all(|v| (0..=MAX_PAGE_SIDE).contains(v))
+            && self.header_distance < self.height
+            && self.footer_distance < self.height
             && i64::from(m.left) + i64::from(m.right) < i64::from(self.width)
             && i64::from(m.top) + i64::from(m.bottom) < i64::from(self.height)
     }
@@ -279,6 +305,10 @@ mod tests {
         assert_eq!(p.margins.left, 1_080_000);
         let mut bad = p;
         bad.margins.left = p.width;
+        assert!(!bad.is_valid());
+        assert_eq!(p.header_distance, 360_000);
+        let mut bad = p;
+        bad.header_distance = -1;
         assert!(!bad.is_valid());
     }
 

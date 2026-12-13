@@ -8,10 +8,10 @@ use std::fmt;
 use unicode_normalization::is_nfc;
 
 use crate::ce::{Ce, CeKind, CeNumber, NumberFormat, VMerge};
-use crate::document::{Document, Part};
-use crate::ids::CeId;
+use crate::document::{Document, MAX_PAGE_SIDE, Part};
+use crate::ids::{AssetId, CeId};
 use crate::inline::{Inline, same_format};
-use crate::props::RunProps;
+use crate::props::{Emu, LineRule, ParagraphProps, RunProps, mm};
 
 /// Предельная вложенность `section` в `section` (ADR-0006, таблица инвариантов).
 pub const MAX_SECTION_DEPTH: u32 = 4;
@@ -21,6 +21,17 @@ pub const MAX_SUBPOINT_DEPTH: u32 = 4;
 pub const MAX_APPENDIX_DEPTH: u32 = 3;
 /// Предельная вложенность таблиц (таблица в ячейке таблицы).
 pub const MAX_TABLE_DEPTH: u32 = 4;
+
+/// Предельная длина (поле, отступ, интервал, ширина графы, высота строки): 10 ширин A4.
+/// Защита от враждебных значений: `validate()` — единственный барьер при чтении .rdk
+/// (ADR-0007 п. 3.5); реальные значения в сотни раз меньше.
+pub const MAX_LENGTH: Emu = MAX_PAGE_SIDE;
+/// Предельный кегль в полупунктах (максимум `w:sz` в OOXML: 1638 пт).
+pub const MAX_FONT_SIZE: u16 = 3276;
+/// Предельный множитель межстрочного интервала `auto` в 240-х долях строки (10 строк).
+pub const MAX_LINE_AUTO: i32 = 2400;
+/// Предельная сторона изображения: 10 высот страницы A4.
+pub const MAX_IMAGE_SIDE: Emu = 10 * mm(297);
 
 /// Нарушенное правило.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -94,6 +105,15 @@ pub enum Rule {
     PageInvalid,
     /// Ссылка на отсутствующий колонтитул.
     HeaderFooterMissing,
+    /// Числовое свойство вне допустимого диапазона (кегль, отступы, интервалы, ширина, размер
+    /// изображения).
+    PropsOutOfRange,
+    /// Идентификатор вложения не вида `<sha256 hex>.<ext>`.
+    AssetIdInvalid,
+    /// Схема гиперссылки не из белого списка (`http`, `https`, `mailto`, якорь `#…`).
+    LinkSchemeInvalid,
+    /// `ceRef` на несуществующую СЕ (или на сноску).
+    CeRefUnknown,
 }
 
 /// Нарушение инварианта: правило и СЕ, где оно найдено (если применимо).
@@ -129,6 +149,8 @@ struct Validator {
     footnote_refs: BTreeMap<CeId, u32>,
     /// СЕ, содержащие ссылки на сноски (для сообщения о неизвестной сноске).
     ref_holders: Vec<(CeId, CeId)>,
+    /// Ссылки `ceRef`: (СЕ, где ссылка; цель).
+    ce_ref_holders: Vec<(CeId, CeId)>,
 }
 
 impl Validator {
@@ -198,7 +220,7 @@ impl Validator {
                 if child_ctx.appendix_depth > MAX_APPENDIX_DEPTH {
                     self.err(Rule::AppendixTooDeep, ce);
                 }
-                if ce.heading.is_none() && ce.children.is_empty() {
+                if heading_missing(ce) && ce.children.is_empty() {
                     self.err(Rule::EmptySection, ce);
                 }
                 self.zones(&ce.children);
@@ -212,7 +234,7 @@ impl Validator {
                 if child_ctx.section_depth > MAX_SECTION_DEPTH {
                     self.err(Rule::SectionTooDeep, ce);
                 }
-                if ce.heading.is_none() && ce.children.is_empty() {
+                if heading_missing(ce) && ce.children.is_empty() {
                     self.err(Rule::EmptySection, ce);
                 }
                 self.only(
@@ -299,6 +321,10 @@ impl Validator {
             if !matches!(ce.kind, CeKind::Section | CeKind::Appendix) {
                 self.err(Rule::HeadingNotAllowed, ce);
             }
+            // Пустое наименование — не каноническая форма: «нет наименования» — `None`.
+            if h.is_empty() {
+                self.err(Rule::InlineNotCanonical, ce);
+            }
             self.inlines(ce, h, ctx);
         }
         match (&ce.content, ce.kind == CeKind::Paragraph) {
@@ -316,11 +342,35 @@ impl Validator {
         if !width_ok {
             self.err(Rule::WidthMismatch, ce);
         }
+        if ce.width.is_some_and(|w| w > MAX_LENGTH) {
+            self.err(Rule::PropsOutOfRange, ce);
+        }
+        self.para_props(ce, &ce.props);
         if let Some(d) = &ce.changed_by {
             self.text(ce, &d.label);
         }
         if let Some(m) = &ce.props.list_marker {
             self.text(ce, m);
+        }
+    }
+
+    /// Диапазоны прямого форматирования абзаца.
+    fn para_props(&mut self, ce: &Ce, p: &ParagraphProps) {
+        let abs_ok =
+            |v: Option<Emu>| v.is_none_or(|v| v.unsigned_abs() <= MAX_LENGTH.unsigned_abs());
+        let pos_ok = |v: Option<Emu>| v.is_none_or(|v| (0..=MAX_LENGTH).contains(&v));
+        let line_ok = p.line_spacing.is_none_or(|l| match l.rule {
+            LineRule::Auto => (1..=MAX_LINE_AUTO).contains(&l.value),
+            LineRule::Exact | LineRule::AtLeast => (1..=MAX_LENGTH).contains(&l.value),
+        });
+        if !(abs_ok(p.indent_left)
+            && abs_ok(p.indent_right)
+            && abs_ok(p.first_line)
+            && pos_ok(p.space_before)
+            && pos_ok(p.space_after)
+            && line_ok)
+        {
+            self.err(Rule::PropsOutOfRange, ce);
         }
     }
 
@@ -348,13 +398,16 @@ impl Validator {
         if let Some(f) = &r.font {
             self.text(ce, f);
         }
+        if r.size.is_some_and(|s| !(1..=MAX_FONT_SIZE).contains(&s)) {
+            self.err(Rule::PropsOutOfRange, ce);
+        }
     }
 
     /// Текст: NFC и символы XML 1.0 без управляющих (ADR-0006 п. 7).
     fn text(&mut self, ce: &Ce, s: &str) {
-        if s.chars()
-            .any(|c| c < ' ' || c == '\u{FFFE}' || c == '\u{FFFF}')
-        {
+        if s.chars().any(|c| {
+            c < ' ' || ('\u{7F}'..='\u{9F}').contains(&c) || c == '\u{FFFE}' || c == '\u{FFFF}'
+        }) {
             self.err(Rule::TextInvalidChar, ce);
         }
         if !is_nfc(s) {
@@ -376,6 +429,9 @@ impl Validator {
                     self.run_props(ce, marks);
                     if let Some(l) = link {
                         self.text(ce, l);
+                        if !link_allowed(l) {
+                            self.err(Rule::LinkSchemeInvalid, ce);
+                        }
                     }
                 }
                 Inline::FootnoteRef { id } => {
@@ -386,7 +442,20 @@ impl Validator {
                         self.err(Rule::FootnoteRefMisplaced, ce);
                     }
                 }
-                Inline::Image { alt, .. } => {
+                Inline::Image {
+                    asset,
+                    width,
+                    height,
+                    alt,
+                } => {
+                    if !asset_id_valid(asset) {
+                        self.err(Rule::AssetIdInvalid, ce);
+                    }
+                    if !(1..=MAX_IMAGE_SIDE).contains(width)
+                        || !(1..=MAX_IMAGE_SIDE).contains(height)
+                    {
+                        self.err(Rule::PropsOutOfRange, ce);
+                    }
                     if let Some(a) = alt {
                         self.text(ce, a);
                     }
@@ -401,7 +470,8 @@ impl Validator {
                     }
                     self.text(ce, result);
                 }
-                Inline::LineBreak | Inline::PageBreak | Inline::Tab | Inline::CeRef { .. } => {}
+                Inline::CeRef { id } => self.ce_ref_holders.push((ce.id, *id)),
+                Inline::LineBreak | Inline::PageBreak | Inline::Tab => {}
             }
             prev = Some(item);
         }
@@ -427,19 +497,25 @@ impl Validator {
             self.err(Rule::ChildrenMissing, t);
         }
         // Начало и ширина ячеек предыдущей строки, у которых есть v_merge.
+        // Отсортирован по началу (ячейки идут слева направо), поэтому поиск — двумя указателями,
+        // линейно по числу ячеек (иначе враждебный файл даёт квадратичное время).
         let mut prev_merged: Vec<(usize, u16)> = Vec::new();
         for row in rows {
             let Some(cells) = &row.cells else { continue };
             let mut at = 0usize;
             let mut merged = Vec::new();
+            let mut j = 0usize;
             for cell in cells {
                 if cell.grid_span == 0 {
                     self.err(Rule::GridSpanMismatch, row);
                 }
-                if cell.v_merge == Some(VMerge::Continue)
-                    && !prev_merged.contains(&(at, cell.grid_span))
-                {
-                    self.err(Rule::VMergeOrphan, row);
+                if cell.v_merge == Some(VMerge::Continue) {
+                    while prev_merged.get(j).is_some_and(|m| m.0 < at) {
+                        j += 1;
+                    }
+                    if prev_merged.get(j) != Some(&(at, cell.grid_span)) {
+                        self.err(Rule::VMergeOrphan, row);
+                    }
                 }
                 if cell.v_merge.is_some() {
                     merged.push((at, cell.grid_span));
@@ -462,6 +538,7 @@ impl Document {
             errors: Vec::new(),
             footnote_refs: BTreeMap::new(),
             ref_holders: Vec::new(),
+            ce_ref_holders: Vec::new(),
         };
         let base = Ctx {
             part: Part::Body,
@@ -518,12 +595,25 @@ impl Document {
 
         // UUID уникальны во всём документе.
         let mut ids = BTreeSet::new();
+        let mut ce_ids = BTreeSet::new();
         let mut dups = Vec::new();
         self.walk(&mut |ce, _| {
             if !ids.insert(ce.id) {
                 dups.push(ce.id);
             }
+            if ce.kind != CeKind::Footnote {
+                ce_ids.insert(ce.id);
+            }
         });
+        // `ceRef` указывает на существующую СЕ, но не на сноску.
+        for (holder, target) in std::mem::take(&mut v.ce_ref_holders) {
+            if !ce_ids.contains(&target) {
+                v.errors.push(Invariant {
+                    rule: Rule::CeRefUnknown,
+                    ce: Some(holder),
+                });
+            }
+        }
         v.errors.extend(dups.into_iter().map(|id| Invariant {
             rule: Rule::DuplicateId,
             ce: Some(id),
@@ -585,4 +675,38 @@ impl Document {
             }
         }
     }
+}
+
+/// Нет наименования: `None` или пустое (пустое — не каноническая форма, ловится отдельно).
+fn heading_missing(ce: &Ce) -> bool {
+    ce.heading.as_ref().is_none_or(Vec::is_empty)
+}
+
+/// Белый список схем гиперссылок: `http`, `https`, `mailto`, внутренний якорь `#…`.
+fn link_allowed(l: &str) -> bool {
+    if let Some(rest) = l.strip_prefix('#') {
+        return !rest.is_empty();
+    }
+    let Some((scheme, rest)) = l.split_once(':') else {
+        return false;
+    };
+    !rest.is_empty()
+        && ["http", "https", "mailto"]
+            .iter()
+            .any(|s| scheme.eq_ignore_ascii_case(s))
+}
+
+/// `<sha256, 64 символа [0-9a-f]>.<расширение [a-z0-9]{1,5}>` (ADR-0007 п. 1).
+fn asset_id_valid(a: &AssetId) -> bool {
+    let Some((hash, ext)) = a.as_str().split_once('.') else {
+        return false;
+    };
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && (1..=5).contains(&ext.len())
+        && ext
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
 }

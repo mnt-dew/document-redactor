@@ -2,6 +2,7 @@
 //! В JSON — объект с явным тегом `t` (`{"t":"text",…}`), без нетегированных enum (ADR-0007 п. 2).
 
 use serde::{Deserialize, Serialize};
+use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 use crate::ids::{AssetId, CeId, StyleId};
 use crate::props::{Emu, RunProps};
@@ -87,7 +88,18 @@ impl Inline {
 /// Приводит содержимое к канонической форме: убирает пустые фрагменты текста и сливает
 /// соседние фрагменты с одинаковым оформлением (ADR-0006 п. 4).
 pub fn canonicalize(content: &mut Vec<Inline>) {
+    // После склейки на стыке могут оказаться комбинируемые символы («и» + U+0306): чтобы
+    // результат остался в NFC (ADR-0006 п. 7), склеенный фрагмент нормализуется, когда он
+    // закончен (один раз на фрагмент, а не на каждую склейку).
+    fn renorm(last: Option<&mut Inline>) {
+        if let Some(Inline::Text { text, .. }) = last
+            && !is_nfc(text)
+        {
+            *text = text.as_str().nfc().collect();
+        }
+    }
     let mut out: Vec<Inline> = Vec::with_capacity(content.len());
+    let mut dirty = false;
     for item in content.drain(..) {
         if let Inline::Text { text, .. } = &item
             && text.is_empty()
@@ -101,9 +113,17 @@ pub fn canonicalize(content: &mut Vec<Inline>) {
             } = prev
         {
             prev_text.push_str(text);
+            dirty = true;
             continue;
         }
+        if dirty {
+            renorm(out.last_mut());
+            dirty = false;
+        }
         out.push(item);
+    }
+    if dirty {
+        renorm(out.last_mut());
     }
     *content = out;
 }
@@ -163,6 +183,13 @@ mod tests {
         assert_eq!(serde_json::from_str::<Vec<Inline>>(&json).unwrap(), items);
         assert!(serde_json::from_str::<Inline>(r#"{"t":"text","text":"а","x":1}"#).is_err());
         assert!(serde_json::from_str::<Inline>(r#"{"t":"bold"}"#).is_err());
+    }
+
+    #[test]
+    fn canonicalize_renormalizes_nfc_after_merge() {
+        let mut c = vec![Inline::text("и"), Inline::text("\u{0306}"), Inline::Tab];
+        canonicalize(&mut c);
+        assert_eq!(c, vec![Inline::text("й"), Inline::Tab]);
     }
 
     #[test]

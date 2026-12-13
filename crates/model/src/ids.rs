@@ -17,6 +17,11 @@ impl CeId {
     /// Разбор канонической строки; `None`, если строка не UUID или записана не канонически.
     pub fn parse(s: &str) -> Option<Self> {
         let id = Uuid::try_parse(s).ok()?;
+        // Nil UUID недопустим; версии кроме v4 допустимы: UUID могут прийти из закладок
+        // DOCX (ADR-0006 п. 8).
+        if id.is_nil() {
+            return None;
+        }
         let canonical = id.hyphenated().to_string();
         (canonical == s).then_some(Self(id))
     }
@@ -142,9 +147,15 @@ impl Default for SeqIds {
 impl IdSource for SeqIds {
     fn next_id(&mut self) -> CeId {
         // Последние 48 бит — номер; старшие биты заданы так, чтобы UUID был формы v4.
-        let n = u128::from(self.next & 0xFFFF_FFFF_FFFF);
-        self.next = self.next.wrapping_add(1);
-        CeId(Uuid::from_u128(0x4000_8000_0000_0000_0000 | n))
+        // Номер 0 (nil UUID) и переполнение 48 бит — ошибка тестовой оснастки: паника, а не
+        // молчаливый повтор идентификаторов.
+        #[allow(clippy::panic)]
+        let (n, next) = match self.next.checked_add(1) {
+            Some(next) if (1..=0xFFFF_FFFF_FFFF).contains(&self.next) => (self.next, next),
+            _ => panic!("SeqIds: номер вне 1..=2^48-1"),
+        };
+        self.next = next;
+        CeId(Uuid::from_u128(0x4000_8000_0000_0000_0000 | u128::from(n)))
     }
 }
 
@@ -165,6 +176,20 @@ mod tests {
             ids.next_id().to_string(),
             "00000000-0000-4000-8000-00000000000a"
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "SeqIds")]
+    fn seq_ids_overflow_panics() {
+        let mut ids = SeqIds::starting_at(0xFFFF_FFFF_FFFF);
+        let _ = ids.next_id();
+        let _ = ids.next_id();
+    }
+
+    #[test]
+    fn nil_uuid_is_rejected_other_versions_ok() {
+        assert!(CeId::parse("00000000-0000-0000-0000-000000000000").is_none());
+        assert!(CeId::parse("00000000-0000-1000-8000-000000000001").is_some());
     }
 
     #[test]

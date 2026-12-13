@@ -422,7 +422,9 @@ documentClose(handle: string): Promise<void>
 - Сделать:
   - `rdk::write`/`rdk::read`, `mimetype`, канонический JSON, `assets/<sha256>`;
   - `formatVersion`, механизм миграций с тестовой миграцией «v0 → v1» на фикстуре;
-  - ошибка `newer_format`, `validate()` после чтения.
+  - ошибка `newer_format`, `validate()` после чтения;
+  - (перенос из ревью S1-05, п. 5) `StyleProfile::validate()` и `DocumentCard::validate()`: NFC и допустимые символы в строках, формат `color` (`RRGGBB`), даты `yyyy-mm-dd`, `based_on` — на существующий стиль, `Ce.style` и `Inline::Text.style` — на стиль нужного вида (абзаца / символа);
+  - (перенос из ревью S1-05, п. 10) проверка `DocRef.doc_id`; `Field.instruction` — только у `FieldKind::Other`; ориентация страницы согласована с `width`/`height`.
 - Приёмка:
   - `proptest`: `read(write(x)) == x`, `write(read(write(x))) == write(x)` побайтно;
   - испорченный JSON, лишнее поле, неверный хэш вложения дают понятные ошибки без паники;
@@ -474,8 +476,9 @@ documentClose(handle: string): Promise<void>
   - поля `fldSimple` и составные: текст результата и вид PAGE / NUMPAGES / прочее;
   - гиперссылки, `sdt` (раскрываются), закладки `_rdk_*` → `id_hint`, стили профиля → `kind_hint`;
   - таблицы (`gridSpan`, `vMerge`, вложенные таблицы до глубины 4);
-  - `sectPr` (размер, ориентация, поля, разрывы разделов);
-  - нормализация NFC.
+  - `sectPr` (размер, ориентация, поля, `w:header`/`w:footer` — расстояния до колонтитулов, разрывы разделов);
+  - нормализация NFC;
+  - (перенос из ревью S1-05, п. 14) импорт сам ограничивает глубину вложенности (ADR-0005), так как `validate()` и `Document::walk()` рекурсивны без ограничения глубины.
 - Приёмка:
   - `proptest` на сгенерированных `document.xml`: текст всех абзацев сохраняется без потерь;
   - снимки `insta` `SourceDocument` фикстур.

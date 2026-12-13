@@ -23,8 +23,8 @@ pub use ce::{
     NumberSource, NumberSuffix, NumberWord, VMerge,
 };
 pub use document::{
-    Document, FORMAT_VERSION, HeaderFooter, HfRefs, LayoutCompat, Margins, Orientation, PageSetup,
-    Part, Place, SectionSetup,
+    Document, FORMAT_VERSION, HeaderFooter, HfRefs, LayoutCompat, MAX_PAGE_SIDE, Margins,
+    Orientation, PageSetup, Part, Place, SectionSetup,
 };
 pub use ids::{AssetId, CeId, HfId, IdSource, RandomIds, SeqIds, StyleId};
 pub use inline::{FieldKind, Inline, canonicalize};
