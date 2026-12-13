@@ -36,6 +36,9 @@ pub struct RdkBookmark {
     pub id: CeId,
     /// Вид СЕ по коду закладки (`_rdk<k>_…`); `None` — прежний формат без кода (`_rdk_…`).
     pub kind: Option<CeKind>,
+    /// UUID уже встречался на более раннем абзаце: СЕ получит новый UUID, `parser` выдаст находку
+    /// `bookmarkDuplicate` (ADR-0008, раздел 3).
+    pub duplicate: bool,
 }
 
 /// Абзац исходного документа.
@@ -213,6 +216,8 @@ pub enum ImportWarningCode {
     BookmarkDuplicate,
     /// Вложенность таблиц глубже предела: текст ячеек вынесен в родительскую (ADR-0005).
     NestingTooDeep,
+    /// Пустая таблица или строка без ячеек пропущена.
+    EmptyTableDropped,
     /// Строка таблицы шире сетки или граф больше предела: подрезано (ADR-0005).
     TableGridTrimmed,
 }

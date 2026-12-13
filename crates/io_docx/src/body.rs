@@ -24,7 +24,7 @@ use rdk_model::{
     AutoNumber, CeId, CeKind, FieldKind, ImportWarningCode as W, Inline, LayoutCompat,
     NumberSeparator, PageSetup, ParagraphProps, RdkBookmark, RunProps, SourceBlock, SourceCell,
     SourceDocument, SourceParagraph, SourceRow, SourceSection, SourceTable, StyleId, VMerge,
-    canonicalize, validate::link_allowed,
+    canonicalize, link::link_allowed,
 };
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
@@ -48,6 +48,9 @@ const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 pub const MAX_PARAGRAPHS: u32 = 200_000;
 /// Предел блоков, строк и ячеек таблиц вместе (защита от таблиц-бомб из пустых ячеек).
 pub const MAX_ELEMENTS: u32 = 1_000_000;
+/// Предел элементов содержимого абзацев (фрагменты, табуляции, разрывы, поля) на документ:
+/// держит память разбора в пределах ADR-0005 п. 5 (≈ 100 байт на элемент).
+pub const MAX_ATOMS: usize = 1_000_000;
 /// Предел вложенности таблиц (ADR-0005 п. 4, `validate::MAX_TABLE_DEPTH`).
 pub const MAX_TABLE_DEPTH: u32 = 4;
 /// Предел граф сетки и `gridSpan` (ADR-0005 п. 4).
@@ -132,16 +135,21 @@ struct Acc {
     /// Начала полей сверх предела вложенности: их конец не закрывает кадр.
     overflow: usize,
     bookmarks: Vec<RdkBookmark>,
+    /// Сколько элементов содержимого создано в абзаце (предел памяти, ADR-0005 п. 5).
+    count: usize,
 }
 
 struct Frame {
     instr: String,
+    /// Длина `instr` в символах (счётчик, чтобы не пересчитывать на каждом куске).
+    instr_len: usize,
     in_result: bool,
     result: Vec<Inline>,
 }
 
 impl Acc {
     fn push(&mut self, i: Inline) {
+        self.count = self.count.saturating_add(1);
         match self.frames.last_mut() {
             // Результат поля — в кадр; код поля (до `separate`) текстом не считается.
             Some(f) if f.in_result => f.result.push(i),
@@ -170,6 +178,10 @@ struct Importer<'a, 'w> {
     paragraphs: u32,
     elements: u32,
     tracked: u32,
+    /// Элементов содержимого абзацев всего.
+    atoms: usize,
+    /// Закладки `_rdk…` вне абзаца: относятся к следующему абзацу.
+    pending: Vec<RdkBookmark>,
     blocks: Vec<SourceBlock>,
     /// Конец раздела: индекс последнего блока верхнего уровня и `sectPr`.
     section_ends: Vec<(usize, ParsedSect)>,
@@ -197,6 +209,8 @@ impl<'a, 'w> Importer<'a, 'w> {
             paragraphs: 0,
             elements: 0,
             tracked: 0,
+            atoms: 0,
+            pending: Vec::new(),
             blocks: Vec::new(),
             section_ends: Vec::new(),
             final_sect: None,
@@ -230,10 +244,15 @@ impl<'a, 'w> Importer<'a, 'w> {
         let mut rep = PropsReport::default();
         let mut out = Vec::new();
         let mut start = 0usize;
+        // Нет `sectPr` в теле, а разделы в абзацах есть: хвост — раздел с параметрами по умолчанию.
+        let tail = self
+            .final_sect
+            .take()
+            .or_else(|| (!ends.is_empty()).then(ParsedSect::default));
         let all = ends
             .into_iter()
             .map(|(end, s)| (Some(end), s))
-            .chain(self.final_sect.take().map(|s| (None, s)));
+            .chain(tail.map(|s| (None, s)));
         for (end, s) in all {
             if start < n_blocks {
                 out.push(SourceSection {
@@ -311,7 +330,10 @@ impl<'a, 'w> Importer<'a, 'w> {
             }
         } else if e.is(W_NS, "tbl") {
             let t = self.table(r, depth + 1)?;
-            if depth + 1 > MAX_TABLE_DEPTH {
+            if t.rows.is_empty() {
+                // Без строк и ячеек таблицу `validate()` не примет.
+                self.warn.one(W::EmptyTableDropped);
+            } else if depth + 1 > MAX_TABLE_DEPTH {
                 // Глубже предела: текст ячеек — в родительскую ячейку, по порядку.
                 self.warn.one(W::NestingTooDeep);
                 for row in t.rows {
@@ -344,6 +366,8 @@ impl<'a, 'w> Importer<'a, 'w> {
             } else {
                 skip_subtree(r)?;
             }
+        } else if e.is(W_NS, "bookmarkStart") {
+            self.pending_bookmark(r, e)?;
         } else {
             // Служебное пропускается молча, остальное — с предупреждением.
             if e.is(W_NS, "altChunk") {
@@ -403,6 +427,11 @@ impl<'a, 'w> Importer<'a, 'w> {
             rows: Vec::new(),
         };
         self.table_children(r, &mut t, depth)?;
+        let before = t.rows.len();
+        t.rows.retain(|r| !r.cells.is_empty());
+        if t.rows.len() != before {
+            self.warn.one(W::EmptyTableDropped);
+        }
         // Сетка не уже самой широкой строки (Σ gridSpan ≤ число граф).
         let widest = t
             .rows
@@ -457,8 +486,13 @@ impl<'a, 'w> Importer<'a, 'w> {
                                 }
                             }
                         }
+                    } else if e.is(W_NS, "bookmarkStart") {
+                        self.pending_bookmark(r, &e)?;
                     } else {
                         // `tblPr`, `tblPrEx`: оформление таблицы в модели не хранится.
+                        if e.is(W_NS, "tblPrChange") {
+                            self.tracked += 1;
+                        }
                         skip_subtree(r)?;
                     }
                 }
@@ -550,12 +584,42 @@ impl<'a, 'w> Importer<'a, 'w> {
                                 }
                             }
                         }
+                    } else if e.is(W_NS, "bookmarkStart") {
+                        self.pending_bookmark(r, &e)?;
+                    } else if e.is(W_NS, "trPr") {
+                        self.count_marks(r, &["ins", "del", "trPrChange"])?;
                     } else {
                         skip_subtree(r)?;
                     }
                 }
             }
         }
+    }
+
+    /// Читает свойства (`trPr`) до конца, считая пометки исправлений с такими именами.
+    fn count_marks(&mut self, r: &mut XmlReader<'_>, names: &[&str]) -> Result<(), BodyErr> {
+        loop {
+            match r.next_event()? {
+                None => return Err(XmlError::Malformed.into()),
+                Some(XmlEvent::End) => return Ok(()),
+                Some(XmlEvent::Text(_)) => {}
+                Some(XmlEvent::Start(e)) => {
+                    if e.name.ns.as_ref() == W_NS && names.contains(&e.name.local.as_str()) {
+                        self.tracked += 1;
+                    }
+                    skip_subtree(r)?;
+                }
+            }
+        }
+    }
+
+    /// `w:bookmarkStart` вне абзаца: `_rdk…` относится к следующему абзацу, прочие пропускаются.
+    fn pending_bookmark(&mut self, r: &mut XmlReader<'_>, e: &Element) -> Result<(), BodyErr> {
+        if let Some(b) = self.rdk_bookmark(e) {
+            self.pending.push(b);
+        }
+        skip_subtree(r)?;
+        Ok(())
     }
 
     fn cell(&mut self, r: &mut XmlReader<'_>, depth: u32) -> Result<SourceCell, BodyErr> {
@@ -600,6 +664,11 @@ impl<'a, 'w> Importer<'a, 'w> {
                             }
                             cell.grid_span = u16::try_from(c).unwrap_or(1);
                         }
+                    } else if ["cellIns", "cellDel", "cellMerge", "tcPrChange"]
+                        .iter()
+                        .any(|n| e.is(W_NS, n))
+                    {
+                        self.tracked += 1;
                     } else if e.is(W_NS, "vMerge") {
                         cell.v_merge = Some(match e.attr(W_NS, "val").map(str::trim) {
                             Some("restart") => VMerge::Restart,
@@ -625,7 +694,10 @@ impl<'a, 'w> Importer<'a, 'w> {
             return Err(BodyErr::Limit(ContentLimit::Paragraphs));
         }
         let index = self.next_index();
-        let mut acc = Acc::default();
+        let mut acc = Acc {
+            bookmarks: std::mem::take(&mut self.pending),
+            ..Acc::default()
+        };
         let mut ppr: Option<ParsedPPr> = None;
         loop {
             match r.next_event()? {
@@ -636,6 +708,7 @@ impl<'a, 'w> Importer<'a, 'w> {
                     if e.is(W_NS, "pPr") {
                         let p = read_ppr(r)?;
                         self.warn.props(&p.report);
+                        self.tracked += p.tracked;
                         ppr = Some(p);
                     } else {
                         self.inline_child(r, &e, &mut acc, None)?;
@@ -643,9 +716,14 @@ impl<'a, 'w> Importer<'a, 'w> {
                 }
             }
         }
+        // Поле не закрыто в абзаце (составное поле на несколько абзацев): закрывается здесь.
+        if !acc.frames.is_empty() || acc.overflow > 0 {
+            self.warn.one(W::FieldResultOnly);
+        }
         while !acc.frames.is_empty() {
             self.finish_field(&mut acc);
         }
+        self.atoms += acc.count;
         let mut content = std::mem::take(&mut acc.out);
         canonicalize(&mut content);
         let ppr = ppr.unwrap_or_default();
@@ -700,7 +778,7 @@ impl<'a, 'w> Importer<'a, 'w> {
             }
         }
         let style_kind = style.as_ref().and_then(|s| kind_of_style(s.as_str()));
-        let last = bookmarks.last().copied();
+        let last = bookmarks.iter().rev().find(|b| !b.duplicate).copied();
         SourceParagraph {
             index,
             content,
@@ -867,18 +945,31 @@ impl<'a, 'w> Importer<'a, 'w> {
         }
     }
 
-    fn bookmark(&mut self, e: &Element, acc: &mut Acc) {
-        let Some(name) = e.attr(W_NS, "name") else {
-            return;
-        };
-        let Some((kind, id)) = parse_rdk_bookmark(name) else {
-            return;
-        };
-        if self.seen_ids.insert(id) {
-            acc.bookmarks.push(RdkBookmark { id, kind });
-        } else {
+    /// Закладка `_rdk…`; повтор UUID помечается `duplicate`.
+    fn rdk_bookmark(&mut self, e: &Element) -> Option<RdkBookmark> {
+        let (kind, id) = parse_rdk_bookmark(e.attr(W_NS, "name")?)?;
+        let duplicate = !self.seen_ids.insert(id);
+        if duplicate {
             self.warn.one(W::BookmarkDuplicate);
         }
+        Some(RdkBookmark {
+            id,
+            kind,
+            duplicate,
+        })
+    }
+
+    fn bookmark(&mut self, e: &Element, acc: &mut Acc) {
+        if let Some(b) = self.rdk_bookmark(e) {
+            acc.bookmarks.push(b);
+        }
+    }
+
+    fn check_atoms(&self, acc: &Acc) -> Result<(), BodyErr> {
+        if self.atoms.saturating_add(acc.count) > MAX_ATOMS {
+            return Err(BodyErr::Limit(ContentLimit::Atoms));
+        }
+        Ok(())
     }
 
     // ---------- фрагменты ----------
@@ -899,7 +990,10 @@ impl<'a, 'w> Importer<'a, 'w> {
                 None => return Err(XmlError::Malformed.into()),
                 Some(XmlEvent::End) => break,
                 Some(XmlEvent::Text(_)) => {}
-                Some(XmlEvent::Start(e)) => self.run_child(r, &e, &mut st, acc, link)?,
+                Some(XmlEvent::Start(e)) => {
+                    self.run_child(r, &e, &mut st, acc, link)?;
+                    self.check_atoms(acc)?;
+                }
             }
         }
         flush(&mut st, acc, link);
@@ -930,6 +1024,7 @@ impl<'a, 'w> Importer<'a, 'w> {
             "rPr" => {
                 let p = read_rpr(r, self.env.theme)?;
                 self.warn.props(&p.report);
+                self.tracked += p.tracked;
                 st.marks = p.props;
                 st.style = p
                     .style
@@ -945,9 +1040,12 @@ impl<'a, 'w> Importer<'a, 'w> {
                 let t = read_text(r)?;
                 if let Some(f) = acc.frames.last_mut()
                     && !f.in_result
-                    && f.instr.chars().count() < MAX_INSTR
+                    && f.instr_len < MAX_INSTR
                 {
-                    f.instr.push_str(&t);
+                    // Не больше оставшегося места: время линейно по размеру части.
+                    let before = f.instr.len();
+                    f.instr.extend(t.chars().take(MAX_INSTR - f.instr_len));
+                    f.instr_len += f.instr[before..].chars().count();
                 }
             }
             "tab" => {
@@ -977,13 +1075,16 @@ impl<'a, 'w> Importer<'a, 'w> {
                 skip_subtree(r)?;
             }
             "sym" => {
-                if let Some(c) = e
+                let c = e
                     .attr(W_NS, "char")
                     .and_then(|h| u32::from_str_radix(h.trim(), 16).ok())
                     .and_then(char::from_u32)
-                    .filter(|c| !c.is_control() && *c != '\u{FFFE}' && *c != '\u{FFFF}')
-                {
+                    .map(|c| map_symbol(c).unwrap_or(c))
+                    .filter(|c| !c.is_control() && *c != '\u{FFFE}' && *c != '\u{FFFF}');
+                if let Some(c) = c {
                     st.buf.push(c);
+                } else {
+                    self.warn.one(W::UnknownContentDropped);
                 }
                 skip_subtree(r)?;
             }
@@ -1061,8 +1162,10 @@ impl<'a, 'w> Importer<'a, 'w> {
             acc.overflow += 1;
             return;
         }
+        let instr_len = instr.chars().count();
         acc.frames.push(Frame {
             instr,
+            instr_len,
             in_result,
             result: Vec::new(),
         });
@@ -1154,20 +1257,50 @@ fn plain_text(items: &[Inline]) -> String {
     s
 }
 
-/// Адрес из кода `HYPERLINK "url" …`; ссылка на закладку (`\l`) — `None`.
+/// Адрес из кода `HYPERLINK url …` или `HYPERLINK "url" …` (первое слово не-ключ; значения
+/// ключей `\o "…"`, `\t "…"`, `\m` пропускаются); ссылка на закладку (`\l`) — `None`.
 fn hyperlink_instr(instr: &str) -> Option<String> {
-    // Ключ `\l` — переход на закладку внутри документа.
-    if instr
-        .split_whitespace()
-        .any(|t| t.eq_ignore_ascii_case("\\l"))
-    {
-        return None;
+    // Слова; слово в кавычках — одно слово.
+    let mut words: Vec<(String, bool)> = Vec::new();
+    let mut it = instr.chars().peekable();
+    while let Some(&c) = it.peek() {
+        if c.is_whitespace() {
+            it.next();
+        } else if c == '"' {
+            it.next();
+            let w: String = it.by_ref().take_while(|&ch| ch != '"').collect();
+            words.push((w, true));
+        } else {
+            let mut w = String::new();
+            while let Some(&ch) = it.peek() {
+                if ch.is_whitespace() {
+                    break;
+                }
+                w.push(ch);
+                it.next();
+            }
+            words.push((w, false));
+        }
+        if words.len() > 64 {
+            break;
+        }
     }
-    let start = instr.find('"')? + 1;
-    let rest = instr.get(start..)?;
-    let end = rest.find('"')?;
-    let url = rest.get(..end)?;
-    (!url.is_empty()).then(|| url.to_owned())
+    let mut iter = words.into_iter().skip(1); // «HYPERLINK»
+    let mut url = None;
+    while let Some((w, quoted)) = iter.next() {
+        if !quoted && w.starts_with('\\') {
+            if w.eq_ignore_ascii_case("\\l") {
+                return None;
+            }
+            // `\o`, `\t` — со значением; `\m`, `\n` — без.
+            if w.eq_ignore_ascii_case("\\o") || w.eq_ignore_ascii_case("\\t") {
+                iter.next();
+            }
+        } else if url.is_none() && !w.is_empty() {
+            url = Some(w);
+        }
+    }
+    url
 }
 
 /// Служебные элементы без видимого эффекта (ADR-0008, «служебное без видимого эффекта»).
@@ -1277,19 +1410,30 @@ fn kind_of_style(id: &str) -> Option<CeKind> {
     })
 }
 
-/// Маркер списка: символы Symbol/Wingdings из области частного использования (U+F0xx) Word
-/// заменяются обычными («•», «▪», «➢», «✓»); прочее — как есть (NFC).
+/// Известные символы Symbol/Wingdings из области частного использования (U+F0xx), которыми Word
+/// записывает маркеры и `w:sym`, → обычные символы Юникода.
+fn map_symbol(c: char) -> Option<char> {
+    Some(match c {
+        '\u{F0B7}' => '•',
+        '\u{F0A7}' => '▪',
+        '\u{F0D8}' => '➢',
+        '\u{F0FC}' => '✓',
+        _ => return None,
+    })
+}
+
+/// Маркер списка: известные символы U+F0xx заменяются обычными («•», «▪», «➢», «✓»), прочие
+/// из этой области — «•»; остальное — как есть (NFC).
 fn bullet_marker(label: &str) -> String {
     let s: String = label
         .chars()
         .filter(|c| !c.is_control())
-        .map(|c| match c {
-            '\u{F0B7}' => '•',
-            '\u{F0A7}' => '▪',
-            '\u{F0D8}' => '➢',
-            '\u{F0FC}' => '✓',
-            c if ('\u{F000}'..='\u{F0FF}').contains(&c) => '•',
-            c => c,
+        .map(|c| {
+            map_symbol(c).unwrap_or(if ('\u{F000}'..='\u{F0FF}').contains(&c) {
+                '•'
+            } else {
+                c
+            })
         })
         .collect();
     clean_text(&s)

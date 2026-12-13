@@ -1,7 +1,7 @@
 //! `word/numbering.xml` → отрисовщик номеров Word (S1-12, IO-1, MODEL-3; ADR-0008 п. 1, R-1).
 //!
 //! Чтение даёт [`Numbering`] (определения `abstractNum`/`num`), [`NumberingRenderer`] идёт по
-//! абзацам документа по порядку и выдаёт [`AutoNumber`] — текст номера, как его показывает Word.
+//! абзацам документа по порядку и выдаёт [`RenderedNumber`] — текст номера, как его показывает Word.
 //! Отрисовщик публичный: экспорт (S1-21) отрисовывает им свой `numbering.xml` для сверки.
 //!
 //! Что воспроизводится:
@@ -63,7 +63,7 @@ pub enum Suff {
 
 /// Номер абзаца, как его показывает Word (ADR-0008, «Результат»).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AutoNumber {
+pub struct RenderedNumber {
     /// Текст номера, например «2.1.», «в)», «5(1).».
     pub label: String,
     /// `w:numId` экземпляра списка.
@@ -572,7 +572,7 @@ pub struct NumberingRenderer<'a> {
 
 impl NumberingRenderer<'_> {
     /// Номер абзаца или `None`: нумерации нет, `numId = 0` (снятие), нет `w:num` или уровня.
-    pub fn next(&mut self, p: ParagraphNum<'_>) -> Option<AutoNumber> {
+    pub fn next(&mut self, p: ParagraphNum<'_>) -> Option<RenderedNumber> {
         let num_id = p
             .direct
             .and_then(|n| n.num_id)
@@ -658,7 +658,7 @@ impl NumberingRenderer<'_> {
             }
         }
         let label = self.render_label(level, &values, &fmts);
-        Some(AutoNumber {
+        Some(RenderedNumber {
             label,
             num_id,
             ilvl: u8::try_from(ilvl).unwrap_or(0),

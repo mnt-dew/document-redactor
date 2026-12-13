@@ -509,7 +509,7 @@ impl Validator {
                     self.run_props(Some(ce.id), marks);
                     if let Some(l) = link {
                         self.text(Some(ce.id), l);
-                        if !link_allowed(l) {
+                        if !crate::link::link_allowed(l) {
                             self.err(Rule::LinkSchemeInvalid, ce);
                         }
                     }
@@ -769,20 +769,6 @@ impl Document {
 /// Нет наименования: `None` или пустое (пустое — не каноническая форма, ловится отдельно).
 fn heading_missing(ce: &Ce) -> bool {
     ce.heading.as_ref().is_none_or(Vec::is_empty)
-}
-
-/// Белый список схем гиперссылок: `http`, `https`, `mailto`, внутренний якорь `#…`.
-pub fn link_allowed(l: &str) -> bool {
-    if let Some(rest) = l.strip_prefix('#') {
-        return !rest.is_empty();
-    }
-    let Some((scheme, rest)) = l.split_once(':') else {
-        return false;
-    };
-    !rest.is_empty()
-        && ["http", "https", "mailto"]
-            .iter()
-            .any(|s| scheme.eq_ignore_ascii_case(s))
 }
 
 /// `<sha256, 64 символа [0-9a-f]>.<расширение [a-z0-9]{1,5}>` (ADR-0007 п. 1).

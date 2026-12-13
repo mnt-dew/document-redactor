@@ -24,8 +24,8 @@ pub use body::TrackedChanges;
 pub use compat::read_compat;
 pub use error::{ContentLimit, DocxError, OpcProblem, UnsupportedFormat, XmlError};
 pub use numbering::{
-    AutoNumber, Numbering, NumberingRenderer, NumberingWarning, NumberingWarningCode, ParagraphNum,
-    Suff, read_numbering,
+    Numbering, NumberingRenderer, NumberingWarning, NumberingWarningCode, ParagraphNum,
+    RenderedNumber, Suff, read_numbering,
 };
 pub use opc::{OpcWarning, Package, Relationship, Target};
 pub use props::{

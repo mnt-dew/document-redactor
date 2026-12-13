@@ -124,6 +124,8 @@ impl UnsupportedFormat {
 pub enum ContentLimit {
     /// Абзацев больше 200 000.
     Paragraphs,
+    /// Элементов содержимого абзацев больше предела (память разбора, ADR-0005 п. 5).
+    Atoms,
     /// Всего блоков, строк и ячеек таблиц больше предела.
     Elements,
 }
@@ -132,6 +134,7 @@ impl fmt::Display for ContentLimit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Paragraphs => "число абзацев",
+            Self::Atoms => "число элементов содержимого",
             Self::Elements => "число элементов таблиц",
         })
     }

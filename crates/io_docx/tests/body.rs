@@ -357,3 +357,199 @@ fn malformed_document_is_an_error() {
     let bytes = d.build_with_document("<!DOCTYPE x><a/>");
     assert!(read_docx(&bytes, &DocxReadOptions::default()).is_err());
 }
+
+// ---------- правки по ревью ----------
+
+/// Дешёвый ГПСЧ: плохо сжимаемые данные (иначе контейнер отвергнет «бомбу» раньше разбора).
+fn noise(seed: &mut u64, n: usize) -> String {
+    const A: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    (0..n)
+        .map(|_| {
+            *seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            char::from(A[usize::try_from(*seed >> 33).unwrap() % A.len()])
+        })
+        .collect()
+}
+
+#[test]
+fn instr_text_is_linear() {
+    let mut seed = 1u64;
+    let mut body = String::from(r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>"#);
+    // 3 млн символов кода поля в 20 000 кусках: прежний пересчёт длины был квадратичным.
+    for _ in 0..20_000 {
+        body += &format!(
+            "<w:r><w:instrText>{}</w:instrText></w:r>",
+            noise(&mut seed, 150)
+        );
+    }
+    body += r#"<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>итог</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let bytes = Docx::new(&body).build();
+    let t = std::time::Instant::now();
+    let i = read_docx(&bytes, &DocxReadOptions::default()).unwrap();
+    assert!(t.elapsed().as_secs() < 10, "{:?}", t.elapsed());
+    assert_eq!(texts(&i.source), ["итог"]);
+}
+
+#[test]
+fn too_many_atoms_is_limits_exceeded() {
+    let mut seed = 7u64;
+    let mut body = String::from("<w:p><w:r>");
+    for _ in 0..1_000_100 {
+        body += &format!(r#"<w:tab w:x="{}"/>"#, noise(&mut seed, 8));
+    }
+    body += "</w:r></w:p>";
+    let bytes = Docx::new(&body).build();
+    let err = read_docx(&bytes, &DocxReadOptions::default()).unwrap_err();
+    assert!(
+        matches!(err, DocxError::Limit(rdk_io_docx::ContentLimit::Atoms)),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), "limits_exceeded");
+}
+
+const ID_A: &str = "0a1b2c3d-1111-4222-8333-444455556666";
+const ID_B: &str = "0a1b2c3d-2222-4222-8333-444455556666";
+
+fn bm(k: char, id: &str) -> String {
+    format!(
+        r#"<w:bookmarkStart w:id="1" w:name="_rdk{k}_{}"/><w:bookmarkEnd w:id="1"/>"#,
+        id.replace('-', "")
+    )
+}
+
+#[test]
+fn bookmarks_outside_paragraph_go_to_next_paragraph() {
+    let body = format!(
+        r#"{}{}<w:tbl><w:tblGrid><w:gridCol w:w="1000"/></w:tblGrid>{}<w:tr>{}<w:tc>{}<w:bookmarkStart w:id="9" w:name="_Toc1"/>{}</w:tc></w:tr></w:tbl>"#,
+        bm('s', ID_A),
+        p("после закладки в теле"),
+        bm('b', ID_B),
+        "<w:bookmarkStart w:id=\"7\" w:name=\"чужая\"/>",
+        "",
+        p("первый абзац таблицы")
+    );
+    let i = import(&Docx::new(&body));
+    let SourceBlock::Paragraph(p0) = &i.source.blocks[0] else {
+        panic!()
+    };
+    assert_eq!(p0.id_hint.map(|x| x.to_string()), Some(ID_A.to_owned()));
+    assert_eq!(p0.kind_hint, Some(rdk_model::CeKind::Section));
+    let SourceBlock::Table(t) = &i.source.blocks[1] else {
+        panic!()
+    };
+    let SourceBlock::Paragraph(p1) = &t.rows[0].cells[0].content[0] else {
+        panic!()
+    };
+    assert_eq!(p1.id_hint.map(|x| x.to_string()), Some(ID_B.to_owned()));
+    assert_eq!(p1.kind_hint, Some(rdk_model::CeKind::Table));
+}
+
+#[test]
+fn duplicate_bookmarks_are_kept_with_flag() {
+    let body = format!(
+        "<w:p>{}<w:r><w:t>а</w:t></w:r></w:p><w:p>{}{}<w:r><w:t>б</w:t></w:r></w:p>",
+        bm('p', ID_A),
+        bm('p', ID_A),
+        bm('a', ID_B)
+    );
+    let i = import(&Docx::new(&body));
+    let SourceBlock::Paragraph(p1) = &i.source.blocks[1] else {
+        panic!()
+    };
+    assert_eq!(p1.bookmarks.len(), 2);
+    assert!(p1.bookmarks[0].duplicate && !p1.bookmarks[1].duplicate);
+    // Подсказка — последняя закладка, не являющаяся повтором.
+    assert_eq!(p1.id_hint.map(|x| x.to_string()), Some(ID_B.to_owned()));
+    assert_eq!(warn(&i, C::BookmarkDuplicate), 1);
+}
+
+#[test]
+fn tracked_changes_in_properties_are_counted() {
+    let body = r#"
+<w:p><w:pPr><w:rPr><w:ins w:id="1" w:author="a"/></w:rPr></w:pPr><w:r><w:t>а</w:t></w:r></w:p>
+<w:p><w:pPr><w:pPrChange w:id="2" w:author="a"><w:pPr/></w:pPrChange></w:pPr><w:r><w:rPr><w:rPrChange w:id="3" w:author="a"><w:rPr/></w:rPrChange></w:rPr><w:t>б</w:t></w:r></w:p>
+<w:tbl><w:tblGrid><w:gridCol w:w="1"/></w:tblGrid><w:tr><w:trPr><w:ins w:id="4" w:author="a"/></w:trPr><w:tc><w:tcPr><w:cellIns w:id="5" w:author="a"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl>"#;
+    let i = import(&Docx::new(body));
+    assert_eq!(i.tracked_changes_found, 5);
+}
+
+#[test]
+fn sym_is_mapped_and_bad_sym_warns() {
+    let body = r#"<w:p><w:r><w:sym w:font="Wingdings" w:char="F0FC"/><w:t>а</w:t><w:sym w:font="x" w:char="zz"/><w:sym w:font="x" w:char="0007"/></w:r></w:p>"#;
+    let i = import(&Docx::new(body));
+    assert_eq!(texts(&i.source), ["✓а"]);
+    assert_eq!(warn(&i, C::UnknownContentDropped), 2);
+}
+
+#[test]
+fn empty_tables_and_rows_are_dropped_with_warning() {
+    let body = format!(
+        r#"{}<w:tbl><w:tblGrid/></w:tbl><w:tbl><w:tblGrid><w:gridCol w:w="1"/></w:tblGrid><w:tr/><w:tr><w:tc>{}</w:tc></w:tr></w:tbl>"#,
+        p("до"),
+        p("в ячейке")
+    );
+    let i = import(&Docx::new(&body));
+    assert_eq!(i.source.blocks.len(), 2);
+    assert_eq!(texts(&i.source), ["до", "в ячейке"]);
+    assert_eq!(warn(&i, C::EmptyTableDropped), 2);
+}
+
+#[test]
+fn tail_without_body_sectpr_gets_a_section() {
+    let body = format!(
+        r#"<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:pPr><w:r><w:t>а</w:t></w:r></w:p>{}"#,
+        p("хвост")
+    );
+    let i = import(&Docx::new(&body));
+    assert_eq!(i.source.sections.len(), 2);
+    assert_eq!(i.source.sections[1].first_block, 1);
+    assert!(i.source.sections[1].page.is_valid());
+}
+
+#[test]
+fn hyperlink_field_forms() {
+    let field = |instr: &str| {
+        format!(
+            r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">{instr}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>т</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#
+        )
+    };
+    let body = [
+        field(r#" HYPERLINK https://a.example/x "#),
+        field(r#" HYPERLINK \o "подсказка" https://b.example/ "#),
+        field(r#" HYPERLINK \l "якорь" "#),
+        field(r#" HYPERLINK "https://c.example/" \t "_blank" "#),
+    ]
+    .concat();
+    let i = import(&Docx::new(&body));
+    let links: Vec<_> = i
+        .source
+        .blocks
+        .iter()
+        .map(|b| match b {
+            SourceBlock::Paragraph(p) => match &p.content[0] {
+                rdk_model::Inline::Text { link, .. } => link.clone(),
+                _ => panic!(),
+            },
+            SourceBlock::Table(_) => panic!(),
+        })
+        .collect();
+    assert_eq!(
+        links,
+        [
+            Some("https://a.example/x".to_owned()),
+            Some("https://b.example/".to_owned()),
+            None,
+            Some("https://c.example/".to_owned())
+        ]
+    );
+}
+
+#[test]
+fn field_spanning_paragraphs_warns() {
+    let body = r#"<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> HYPERLINK "https://a.example/" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>один</w:t></w:r></w:p><w:p><w:r><w:t>два</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>"#;
+    let i = import(&Docx::new(body));
+    assert_eq!(texts(&i.source), ["один", "два"]);
+    assert_eq!(warn(&i, C::FieldResultOnly), 1);
+}

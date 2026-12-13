@@ -14,6 +14,7 @@ pub mod document;
 pub mod edit;
 pub mod ids;
 pub mod inline;
+pub mod link;
 pub mod numbering;
 pub mod props;
 pub mod rdk;

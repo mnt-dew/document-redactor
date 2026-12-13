@@ -239,6 +239,9 @@ pub struct ParsedPPr {
     pub num: Option<NumRef>,
     /// `w:sectPr` в `w:pPr`: абзац — последний в разделе.
     pub section: Option<ParsedSect>,
+    /// Исправления в свойствах: пометки в `w:rPr` метки абзаца (`ins`/`del`/`moveFrom`/`moveTo`) и
+    /// `w:pPrChange`. Считаются, но не применяются (S1-14).
+    pub tracked: u32,
     /// Что пришлось исправить или пропустить.
     pub report: PropsReport,
 }
@@ -250,6 +253,8 @@ pub struct ParsedRPr {
     pub props: RunProps,
     /// `w:rStyle` — `w:styleId` стиля символа.
     pub style: Option<String>,
+    /// Пометки исправлений в `w:rPr` (`ins`/`del`/`moveFrom`/`moveTo`/`rPrChange`).
+    pub tracked: u32,
     /// Что пришлось исправить или пропустить.
     pub report: PropsReport,
 }
@@ -325,8 +330,13 @@ pub fn read_ppr(reader: &mut XmlReader<'_>) -> Result<ParsedPPr, XmlError> {
     let mut out = ParsedPPr::default();
     let mut in_num = false;
     let mut in_sect = false;
+    let mut in_rpr = false;
     walk(reader, |depth, e| {
         if depth == 1 {
+            in_rpr = e.is(W_NS, "rPr");
+            if e.is(W_NS, "pPrChange") {
+                out.tracked += 1;
+            }
             in_num = e.is(W_NS, "numPr");
             in_sect = e.is(W_NS, "sectPr");
             if in_num {
@@ -336,6 +346,10 @@ pub fn read_ppr(reader: &mut XmlReader<'_>) -> Result<ParsedPPr, XmlError> {
                 out.section.get_or_insert_with(ParsedSect::default);
             }
             ppr_child(e, &mut out);
+        } else if depth == 2 && in_rpr {
+            if is_tracked_mark(e) {
+                out.tracked += 1;
+            }
         } else if depth == 2
             && in_sect
             && let Some(s) = out.section.as_mut()
@@ -480,6 +494,9 @@ fn font_slot(
 }
 
 fn rpr_child(e: &Element, theme: &ThemeFonts, out: &mut ParsedRPr) {
+    if is_tracked_mark(e) || e.is(W_NS, "rPrChange") {
+        out.tracked += 1;
+    }
     let r = &mut out.props;
     let rep = &mut out.report;
     if e.is(W_NS, "rStyle") {
@@ -605,4 +622,11 @@ fn highlight(s: &str) -> Option<Highlight> {
         "lightGray" => Highlight::LightGray,
         _ => return None,
     })
+}
+
+/// Пометка исправления: `w:ins`, `w:del`, `w:moveFrom`, `w:moveTo`.
+fn is_tracked_mark(e: &Element) -> bool {
+    ["ins", "del", "moveFrom", "moveTo"]
+        .iter()
+        .any(|n| e.is(W_NS, n))
 }
