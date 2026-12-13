@@ -25,7 +25,7 @@ pub struct SplitParagraph {
     pub rest: Vec<Inline>,
 }
 
-/// Строка для разбора: не больше [`HEAD_CHARS`] + 1 символов начала содержимого.
+/// Строка для разбора: не больше [`HEAD_CHARS`] + 2 символов (на один больше, чем смотрит `Scan`: так видно, что начало обрезано) начала содержимого.
 fn head_view(content: &[Inline]) -> String {
     let mut view = String::new();
     let mut n = 0usize;
@@ -36,7 +36,7 @@ fn head_view(content: &[Inline]) -> String {
                     && !text.is_empty()
                     && text.chars().all(|c| c.is_ascii_digit());
                 for c in text.chars() {
-                    if n > HEAD_CHARS {
+                    if n > HEAD_CHARS + 1 {
                         break 'outer;
                     }
                     view.push(if sup {
@@ -62,7 +62,7 @@ fn head_view(content: &[Inline]) -> String {
                 break;
             }
         }
-        if n > HEAD_CHARS {
+        if n > HEAD_CHARS + 1 {
             break;
         }
     }
@@ -72,11 +72,15 @@ fn head_view(content: &[Inline]) -> String {
 /// Отделяет номер, набранный вручную, от начала содержимого абзаца.
 pub fn split_paragraph(content: &[Inline]) -> SplitParagraph {
     let view = head_view(content);
-    let found = split_number(&view);
-    let Some(sp) = found.filter(|s| !s.number.low_confidence) else {
+    let (sp, candidate) = match split_number(&view) {
+        Some(s) if s.number.low_confidence => (None, Some(s.number)),
+        Some(s) => (Some(s), None),
+        None => (None, None),
+    };
+    let Some(sp) = sp else {
         return SplitParagraph {
             number: None,
-            candidate: split_number(&view).map(|s| s.number),
+            candidate,
             removed: Vec::new(),
             rest: content.to_vec(),
         };

@@ -228,6 +228,19 @@ impl<'a> Scan<'a> {
         i
     }
 
+    /// Начало строки: пробелы и невидимые символы (BOM, U+200B, U+2060) — только перед номером.
+    fn skip_lead(&self, max: usize) -> usize {
+        let mut i = 0;
+        while i < max
+            && self
+                .ch(i)
+                .is_some_and(|c| is_ws(c) || matches!(c, '\u{feff}' | '\u{200b}' | '\u{2060}'))
+        {
+            i += 1;
+        }
+        i
+    }
+
     fn text(&self, a: usize, b: usize) -> String {
         self.c
             .get(a..b)
@@ -271,7 +284,7 @@ impl<'a> Scan<'a> {
     /// Номер с начала строки: пробелы, слово, номер, знак, пробелы. `lenient` — метка
     /// автонумерации Word: знак после номера не обязателен.
     fn number(&self, lenient: bool) -> Option<(ParsedNumber, usize)> {
-        let start = self.skip_ws(0, MAX_LEAD_WS);
+        let start = self.skip_lead(MAX_LEAD_WS);
         self.ch(start)?;
         let (word, i) = match self.word(start) {
             Some((w, j)) => (Some(w), j),
@@ -351,19 +364,25 @@ impl<'a> Scan<'a> {
                 return Acc::No;
             }
             // Одиночная римская буква с точкой — возможно, инициал («Х. Харитонов»).
-            if !word && !lenient && tok.single && tok.format == NumberFormat::RomanUpper {
-                if tok.fixed {
-                    // Кириллическая «Х.»/«І.»: только перед табуляцией.
-                    return if tab { Acc::High } else { Acc::No };
-                }
-                if mark.suffix == NumberSuffix::Dot && !tab && upper_next {
+            if !word
+                && !lenient
+                && tok.single
+                && tok.format == NumberFormat::RomanUpper
+                && mark.suffix == NumberSuffix::Dot
+                && !tab
+            {
+                if upper_next {
                     return match self.ch(ws_end + 1) {
-                        // «Х.Х. Фамилия» — инициалы.
+                        // «Х.Х. Фамилия», «Х. Х. Фамилия» — инициалы.
                         Some('.') => Acc::No,
                         // Слово с прописной и продолжением: имя или заголовок — решает S1-16.
                         Some(c) if c.is_lowercase() => Acc::Low,
                         _ => Acc::High,
                     };
+                }
+                // Кириллическая «Х.»/«І.» не перед прописной и не перед табуляцией — не номер.
+                if tok.fixed {
+                    return Acc::No;
                 }
             }
             return Acc::High;
@@ -379,9 +398,13 @@ impl<'a> Scan<'a> {
             if ws.is_empty() || !upper_next {
                 return Acc::No;
             }
-            // «Глава I Общие положения» — заголовок; «Глава 1 Общие…» и «Раздел 1 Договора
-            // изложить…» неотличимы по строке — кандидат с пониженным доверием.
-            return if tok.format == NumberFormat::RomanUpper {
+            // «Глава I Общие положения» — заголовок; «Раздел I Договора изложить…» и десятичные
+            // («Глава 1 Общие…», «Раздел 1 Договора изложить…») неотличимы по строке — кандидат
+            // с пониженным доверием. Римский — заголовок, если остаток прописной или короткий
+            // и без глагола-инфинитива.
+            return if tok.format == NumberFormat::RomanUpper
+                && heading_like(self.s.get(self.off(ws_end)..).unwrap_or(""))
+            {
                 Acc::High
             } else {
                 Acc::Low
@@ -594,7 +617,7 @@ impl<'a> Scan<'a> {
 
 /// Пробел внутри строки (не перевод строки): обычный, неразрывный, узкий, табуляция.
 fn is_ws(c: char) -> bool {
-    c != '\n' && (c.is_whitespace() || matches!(c, '\u{feff}' | '\u{200b}' | '\u{2060}'))
+    c != '\n' && c.is_whitespace()
 }
 
 /// Кириллическая «двойка» латинской римской цифры.
@@ -705,4 +728,22 @@ fn paren_letters(t: &str, upper: bool) -> Option<(NumberFormat, u32, bool)> {
     numbering::parse_latin(t, false)
         .ok()
         .map(|v| (NumberFormat::LatinLower, v, false))
+}
+
+/// Остаток строки после «Глава I» похож на название: целиком прописной или не больше шести
+/// слов без глагола в неопределённой форме («изложить», «дополнить»).
+fn heading_like(rest: &str) -> bool {
+    let letters = || rest.chars().filter(|c| c.is_alphabetic());
+    if letters().count() >= 2 && letters().all(char::is_uppercase) {
+        return true;
+    }
+    let words: Vec<&str> = rest.split_whitespace().take(7).collect();
+    let infinitive = |w: &str| {
+        let w = w.trim_matches(|c: char| !c.is_alphabetic()).to_lowercase();
+        w.chars().count() > 4
+            && ["ить", "ать", "ять", "еть", "уть", "ыть", "оть", "ться"]
+                .iter()
+                .any(|e| w.ends_with(e))
+    };
+    words.len() <= 6 && !words.iter().any(|w| infinitive(w))
 }
