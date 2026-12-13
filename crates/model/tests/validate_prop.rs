@@ -425,6 +425,20 @@ fn corrupt(d: &mut Document, how: u8, k: usize) {
                 x.children.insert(0, note);
             }
         }
+        // Ссылка с недопустимой схемой.
+        6 => {
+            let bad = Inline::Text {
+                text: "x".to_owned(),
+                marks: RunProps::default(),
+                style: None,
+                link: Some("javascript:alert(1)".to_owned()),
+            };
+            if x.kind == CeKind::Paragraph {
+                x.content = Some(vec![bad]);
+            } else {
+                x.heading = Some(vec![bad]);
+            }
+        }
         // Порча в ячейке таблицы.
         7 => {
             if let Some(c) = first_cell_ce(&mut d.body) {
