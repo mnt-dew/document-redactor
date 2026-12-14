@@ -13,6 +13,8 @@ rdk-model = { path = "../model" }
 [dev-dependencies]
 # Свойства «номер + текст = исходная строка» (S1-15); версия как в rdk-model.
 proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+# Снимки `outline()` синтетического корпуса (S1-16); версия и признаки как в rdk-model и rdk-io-docx.
+insta = { version = "=1.49.0", default-features = false }
 
 [lints]
 workspace = true

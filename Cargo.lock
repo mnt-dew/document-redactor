@@ -2632,6 +2632,7 @@ version = "0.1.0"
 name = "rdk-parser"
 version = "0.1.0"
 dependencies = [
+ "insta",
  "proptest",
  "rdk-model",
 ]

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc bbdb4353215204bc2de790242e332f7d755e69a233e53afe3d5204b6bf33a656 # shrinks to lines = [Para { prefix: 11, words: [], bold: false, centered: false }, Para { prefix: 11, words: [], bold: false, centered: false }, Para { prefix: 0, words: [11], bold: false, centered: false }]

@@ -85,8 +85,21 @@ pub fn split_paragraph(content: &[Inline]) -> SplitParagraph {
             rest: content.to_vec(),
         };
     };
-    let mut left = sp.number.raw.chars().count();
     let number = sp.number;
+    let (removed, rest) = cut_prefix(content, number.raw.chars().count());
+    SplitParagraph {
+        number: Some(number),
+        candidate: None,
+        removed,
+        rest,
+    }
+}
+
+/// Отделяет первые `chars` символов содержимого вместе с оформлением: `(вырезанное, остаток)`.
+/// Счёт как у разбора начала абзаца: табуляция и перевод строки — по одному символу, любой
+/// другой элемент — один символ.
+pub fn cut_prefix(content: &[Inline], chars: usize) -> (Vec<Inline>, Vec<Inline>) {
+    let mut left = chars;
     let mut removed = Vec::new();
     let mut rest = Vec::new();
     for inl in content {
@@ -132,10 +145,5 @@ pub fn split_paragraph(content: &[Inline]) -> SplitParagraph {
     }
     canonicalize(&mut removed);
     canonicalize(&mut rest);
-    SplitParagraph {
-        number: Some(number),
-        candidate: None,
-        removed,
-        rest,
-    }
+    (removed, rest)
 }

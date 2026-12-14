@@ -1,0 +1,26 @@
+---
+source: crates/parser/tests/series_and_ids.rs
+expression: "&o"
+---
+title
+  paragraph
+section I «Общие положения»
+  point 1 ¶1
+section II «Основные понятия»
+  point 2 ¶1
+section III «Состав комиссии»
+  point 3 ¶1
+section IV «Полномочия комиссии»
+  point 4 ¶1
+section V «Права и обязанности»
+  point 5 ¶1
+section VI «Порядок заседаний»
+  point 6 ¶1
+section VII «Принятие решений»
+  point 7 ¶2
+section VIII «Отчетность»
+  point 8 ¶1
+section IX «Ответственность»
+  point 9 ¶1
+section X «Заключительные положения»
+  point 10 ¶1

@@ -1,0 +1,22 @@
+---
+source: crates/parser/tests/tree.rs
+expression: out(&b.src())
+---
+title
+  paragraph
+section I «Общие положения»
+  point 1 ¶1
+  point 2 ¶1
+section II «Порядок предоставления»
+  point 3 ¶1
+    subpoint 1 ¶1
+      subpoint а ¶1
+      subpoint б ¶1
+    subpoint 2 ¶1
+  point 4 ¶1
+section III «Заключительные положения»
+  point 5 ¶1
+section IV «Ответственность»
+  point 6 ¶1
+section V «Контроль»
+  point 7 ¶1
