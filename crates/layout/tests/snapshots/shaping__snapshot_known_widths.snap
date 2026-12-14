@@ -1,0 +1,293 @@
+---
+source: crates/layout/tests/shaping.rs
+expression: out
+---
+fontSetHash: e126bcb18cd3dbf18241e3c51b79e64d760335d997129c99eeb1883a8e59dbb2
+Times New Roman 24 b=0 i=0 -> PTAstraSerif-Regular.ttf units=7300 emu=543222 |Договор|
+Times New Roman 24 b=0 i=0 -> PTAstraSerif-Regular.ttf units=19245 emu=1432098 |ДОГОВОР №·01-09/Д|
+Times New Roman 24 b=0 i=0 -> PTAstraSerif-Regular.ttf units=41656 emu=3099792 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 24 b=0 i=0 -> PTAstraSerif-Regular.ttf units=46546 emu=3463676 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 24 b=0 i=0 -> PTAstraSerif-Regular.ttf units=54563 emu=4060254 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 24 b=0 i=0 -> PTAstraSerif-Regular.ttf units=21669 emu=1612478 |AVATAR To Ту fi ffl Wa|
+Times New Roman 24 b=1 i=0 -> PTAstraSerif-Bold.ttf units=7656 emu=569714 |Договор|
+Times New Roman 24 b=1 i=0 -> PTAstraSerif-Bold.ttf units=19946 emu=1484262 |ДОГОВОР №·01-09/Д|
+Times New Roman 24 b=1 i=0 -> PTAstraSerif-Bold.ttf units=44240 emu=3292078 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 24 b=1 i=0 -> PTAstraSerif-Bold.ttf units=48899 emu=3638773 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 24 b=1 i=0 -> PTAstraSerif-Bold.ttf units=58138 emu=4326284 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 24 b=1 i=0 -> PTAstraSerif-Bold.ttf units=22357 emu=1663675 |AVATAR To Ту fi ffl Wa|
+Times New Roman 24 b=0 i=1 -> PTAstraSerif-Italic.ttf units=7087 emu=527372 |Договор|
+Times New Roman 24 b=0 i=1 -> PTAstraSerif-Italic.ttf units=19012 emu=1414760 |ДОГОВОР №·01-09/Д|
+Times New Roman 24 b=0 i=1 -> PTAstraSerif-Italic.ttf units=43140 emu=3210222 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 24 b=0 i=1 -> PTAstraSerif-Italic.ttf units=46966 emu=3494930 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 24 b=0 i=1 -> PTAstraSerif-Italic.ttf units=54492 emu=4054971 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 24 b=0 i=1 -> PTAstraSerif-Italic.ttf units=19740 emu=1468933 |AVATAR To Ту fi ffl Wa|
+Times New Roman 24 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=7166 emu=533251 |Договор|
+Times New Roman 24 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=19334 emu=1438721 |ДОГОВОР №·01-09/Д|
+Times New Roman 24 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=45196 emu=3363217 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 24 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=48655 emu=3620616 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 24 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=56841 emu=4229769 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 24 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=21105 emu=1570508 |AVATAR To Ту fi ffl Wa|
+Times New Roman 26 b=0 i=0 -> PTAstraSerif-Regular.ttf units=7300 emu=588491 |Договор|
+Times New Roman 26 b=0 i=0 -> PTAstraSerif-Regular.ttf units=19245 emu=1551440 |ДОГОВОР №·01-09/Д|
+Times New Roman 26 b=0 i=0 -> PTAstraSerif-Regular.ttf units=41656 emu=3358108 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 26 b=0 i=0 -> PTAstraSerif-Regular.ttf units=46546 emu=3752316 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 26 b=0 i=0 -> PTAstraSerif-Regular.ttf units=54563 emu=4398609 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 26 b=0 i=0 -> PTAstraSerif-Regular.ttf units=21669 emu=1746851 |AVATAR To Ту fi ffl Wa|
+Times New Roman 26 b=1 i=0 -> PTAstraSerif-Bold.ttf units=7656 emu=617190 |Договор|
+Times New Roman 26 b=1 i=0 -> PTAstraSerif-Bold.ttf units=19946 emu=1607951 |ДОГОВОР №·01-09/Д|
+Times New Roman 26 b=1 i=0 -> PTAstraSerif-Bold.ttf units=44240 emu=3566417 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 26 b=1 i=0 -> PTAstraSerif-Bold.ttf units=48899 emu=3942004 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 26 b=1 i=0 -> PTAstraSerif-Bold.ttf units=58138 emu=4686808 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 26 b=1 i=0 -> PTAstraSerif-Bold.ttf units=22357 emu=1802314 |AVATAR To Ту fi ffl Wa|
+Times New Roman 26 b=0 i=1 -> PTAstraSerif-Italic.ttf units=7087 emu=571320 |Договор|
+Times New Roman 26 b=0 i=1 -> PTAstraSerif-Italic.ttf units=19012 emu=1532656 |ДОГОВОР №·01-09/Д|
+Times New Roman 26 b=0 i=1 -> PTAstraSerif-Italic.ttf units=43140 emu=3477741 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 26 b=0 i=1 -> PTAstraSerif-Italic.ttf units=46966 emu=3786175 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 26 b=0 i=1 -> PTAstraSerif-Italic.ttf units=54492 emu=4392885 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 26 b=0 i=1 -> PTAstraSerif-Italic.ttf units=19740 emu=1591344 |AVATAR To Ту fi ffl Wa|
+Times New Roman 26 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=7166 emu=577688 |Договор|
+Times New Roman 26 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=19334 emu=1558614 |ДОГОВОР №·01-09/Д|
+Times New Roman 26 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=45196 emu=3643486 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 26 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=48655 emu=3922334 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 26 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=56841 emu=4582250 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 26 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=21105 emu=1701384 |AVATAR To Ту fi ffl Wa|
+Times New Roman 28 b=0 i=0 -> PTAstraSerif-Regular.ttf units=7300 emu=633759 |Договор|
+Times New Roman 28 b=0 i=0 -> PTAstraSerif-Regular.ttf units=19245 emu=1670781 |ДОГОВОР №·01-09/Д|
+Times New Roman 28 b=0 i=0 -> PTAstraSerif-Regular.ttf units=41656 emu=3616424 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 28 b=0 i=0 -> PTAstraSerif-Regular.ttf units=46546 emu=4040956 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 28 b=0 i=0 -> PTAstraSerif-Regular.ttf units=54563 emu=4736963 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 28 b=0 i=0 -> PTAstraSerif-Regular.ttf units=21669 emu=1881224 |AVATAR To Ту fi ffl Wa|
+Times New Roman 28 b=1 i=0 -> PTAstraSerif-Bold.ttf units=7656 emu=664666 |Договор|
+Times New Roman 28 b=1 i=0 -> PTAstraSerif-Bold.ttf units=19946 emu=1731640 |ДОГОВОР №·01-09/Д|
+Times New Roman 28 b=1 i=0 -> PTAstraSerif-Bold.ttf units=44240 emu=3840757 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 28 b=1 i=0 -> PTAstraSerif-Bold.ttf units=48899 emu=4245235 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 28 b=1 i=0 -> PTAstraSerif-Bold.ttf units=58138 emu=5047332 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 28 b=1 i=0 -> PTAstraSerif-Bold.ttf units=22357 emu=1940954 |AVATAR To Ту fi ffl Wa|
+Times New Roman 28 b=0 i=1 -> PTAstraSerif-Italic.ttf units=7087 emu=615267 |Договор|
+Times New Roman 28 b=0 i=1 -> PTAstraSerif-Italic.ttf units=19012 emu=1650553 |ДОГОВОР №·01-09/Д|
+Times New Roman 28 b=0 i=1 -> PTAstraSerif-Italic.ttf units=43140 emu=3745259 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 28 b=0 i=1 -> PTAstraSerif-Italic.ttf units=46966 emu=4077419 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 28 b=0 i=1 -> PTAstraSerif-Italic.ttf units=54492 emu=4730799 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 28 b=0 i=1 -> PTAstraSerif-Italic.ttf units=19740 emu=1713755 |AVATAR To Ту fi ffl Wa|
+Times New Roman 28 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=7166 emu=622126 |Договор|
+Times New Roman 28 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=19334 emu=1678508 |ДОГОВОР №·01-09/Д|
+Times New Roman 28 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=45196 emu=3923754 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Times New Roman 28 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=48655 emu=4224052 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Times New Roman 28 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=56841 emu=4934731 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Times New Roman 28 b=1 i=1 -> PTAstraSerif-BoldItalic.ttf units=21105 emu=1832260 |AVATAR To Ту fi ffl Wa|
+Arial 24 b=0 i=0 -> LiberationSans-Regular.ttf units=7778 emu=578792 |Договор|
+Arial 24 b=0 i=0 -> LiberationSans-Regular.ttf units=20536 emu=1528167 |ДОГОВОР №·01-09/Д|
+Arial 24 b=0 i=0 -> LiberationSans-Regular.ttf units=45784 emu=3406973 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 24 b=0 i=0 -> LiberationSans-Regular.ttf units=50335 emu=3745631 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 24 b=0 i=0 -> LiberationSans-Regular.ttf units=59591 emu=4434408 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 24 b=0 i=0 -> LiberationSans-Regular.ttf units=21393 emu=1591940 |AVATAR To Ту fi ffl Wa|
+Arial 24 b=1 i=0 -> LiberationSans-Bold.ttf units=8575 emu=638100 |Договор|
+Arial 24 b=1 i=0 -> LiberationSans-Bold.ttf units=20931 emu=1557560 |ДОГОВОР №·01-09/Д|
+Arial 24 b=1 i=0 -> LiberationSans-Bold.ttf units=48811 emu=3632224 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 24 b=1 i=0 -> LiberationSans-Bold.ttf units=53059 emu=3948335 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 24 b=1 i=0 -> LiberationSans-Bold.ttf units=63988 emu=4761607 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 24 b=1 i=0 -> LiberationSans-Bold.ttf units=22526 emu=1676251 |AVATAR To Ту fi ffl Wa|
+Arial 24 b=0 i=1 -> LiberationSans-Italic.ttf units=8077 emu=601042 |Договор|
+Arial 24 b=0 i=1 -> LiberationSans-Italic.ttf units=20672 emu=1538287 |ДОГОВОР №·01-09/Д|
+Arial 24 b=0 i=1 -> LiberationSans-Italic.ttf units=48713 emu=3624932 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 24 b=0 i=1 -> LiberationSans-Italic.ttf units=51679 emu=3845644 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 24 b=0 i=1 -> LiberationSans-Italic.ttf units=60854 emu=4528393 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 24 b=0 i=1 -> LiberationSans-Italic.ttf units=21393 emu=1591940 |AVATAR To Ту fi ffl Wa|
+Arial 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=8813 emu=655811 |Договор|
+Arial 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=21131 emu=1572443 |ДОГОВОР №·01-09/Д|
+Arial 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=51971 emu=3867373 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=54577 emu=4061296 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=65404 emu=4866977 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=22526 emu=1676251 |AVATAR To Ту fi ffl Wa|
+Arial 26 b=0 i=0 -> LiberationSans-Regular.ttf units=7778 emu=627025 |Договор|
+Arial 26 b=0 i=0 -> LiberationSans-Regular.ttf units=20536 emu=1655514 |ДОГОВОР №·01-09/Д|
+Arial 26 b=0 i=0 -> LiberationSans-Regular.ttf units=45784 emu=3690887 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 26 b=0 i=0 -> LiberationSans-Regular.ttf units=50335 emu=4057767 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 26 b=0 i=0 -> LiberationSans-Regular.ttf units=59591 emu=4803942 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 26 b=0 i=0 -> LiberationSans-Regular.ttf units=21393 emu=1724601 |AVATAR To Ту fi ffl Wa|
+Arial 26 b=1 i=0 -> LiberationSans-Bold.ttf units=8575 emu=691275 |Договор|
+Arial 26 b=1 i=0 -> LiberationSans-Bold.ttf units=20931 emu=1687357 |ДОГОВОР №·01-09/Д|
+Arial 26 b=1 i=0 -> LiberationSans-Bold.ttf units=48811 emu=3934910 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 26 b=1 i=0 -> LiberationSans-Bold.ttf units=53059 emu=4277363 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 26 b=1 i=0 -> LiberationSans-Bold.ttf units=63988 emu=5158407 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 26 b=1 i=0 -> LiberationSans-Bold.ttf units=22526 emu=1815938 |AVATAR To Ту fi ffl Wa|
+Arial 26 b=0 i=1 -> LiberationSans-Italic.ttf units=8077 emu=651129 |Договор|
+Arial 26 b=0 i=1 -> LiberationSans-Italic.ttf units=20672 emu=1666478 |ДОГОВОР №·01-09/Д|
+Arial 26 b=0 i=1 -> LiberationSans-Italic.ttf units=48713 emu=3927009 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 26 b=0 i=1 -> LiberationSans-Italic.ttf units=51679 emu=4166114 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 26 b=0 i=1 -> LiberationSans-Italic.ttf units=60854 emu=4905759 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 26 b=0 i=1 -> LiberationSans-Italic.ttf units=21393 emu=1724601 |AVATAR To Ту fi ffl Wa|
+Arial 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=8813 emu=710462 |Договор|
+Arial 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=21131 emu=1703480 |ДОГОВОР №·01-09/Д|
+Arial 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=51971 emu=4189654 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=54577 emu=4399737 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=65404 emu=5272558 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=22526 emu=1815938 |AVATAR To Ту fi ffl Wa|
+Arial 28 b=0 i=0 -> LiberationSans-Regular.ttf units=7778 emu=675258 |Договор|
+Arial 28 b=0 i=0 -> LiberationSans-Regular.ttf units=20536 emu=1782861 |ДОГОВОР №·01-09/Д|
+Arial 28 b=0 i=0 -> LiberationSans-Regular.ttf units=45784 emu=3974802 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 28 b=0 i=0 -> LiberationSans-Regular.ttf units=50335 emu=4369903 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 28 b=0 i=0 -> LiberationSans-Regular.ttf units=59591 emu=5173476 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 28 b=0 i=0 -> LiberationSans-Regular.ttf units=21393 emu=1857263 |AVATAR To Ту fi ffl Wa|
+Arial 28 b=1 i=0 -> LiberationSans-Bold.ttf units=8575 emu=744450 |Договор|
+Arial 28 b=1 i=0 -> LiberationSans-Bold.ttf units=20931 emu=1817154 |ДОГОВОР №·01-09/Д|
+Arial 28 b=1 i=0 -> LiberationSans-Bold.ttf units=48811 emu=4237595 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 28 b=1 i=0 -> LiberationSans-Bold.ttf units=53059 emu=4606391 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 28 b=1 i=0 -> LiberationSans-Bold.ttf units=63988 emu=5555208 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 28 b=1 i=0 -> LiberationSans-Bold.ttf units=22526 emu=1955626 |AVATAR To Ту fi ffl Wa|
+Arial 28 b=0 i=1 -> LiberationSans-Italic.ttf units=8077 emu=701216 |Договор|
+Arial 28 b=0 i=1 -> LiberationSans-Italic.ttf units=20672 emu=1794668 |ДОГОВОР №·01-09/Д|
+Arial 28 b=0 i=1 -> LiberationSans-Italic.ttf units=48713 emu=4229087 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 28 b=0 i=1 -> LiberationSans-Italic.ttf units=51679 emu=4486585 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 28 b=0 i=1 -> LiberationSans-Italic.ttf units=60854 emu=5283125 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 28 b=0 i=1 -> LiberationSans-Italic.ttf units=21393 emu=1857263 |AVATAR To Ту fi ffl Wa|
+Arial 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=8813 emu=765112 |Договор|
+Arial 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=21131 emu=1834517 |ДОГОВОР №·01-09/Д|
+Arial 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=51971 emu=4511935 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Arial 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=54577 emu=4738179 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Arial 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=65404 emu=5678140 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Arial 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=22526 emu=1955626 |AVATAR To Ту fi ffl Wa|
+Courier New 24 b=0 i=0 -> LiberationMono-Regular.ttf units=8603 emu=640184 |Договор|
+Courier New 24 b=0 i=0 -> LiberationMono-Regular.ttf units=20893 emu=1554733 |ДОГОВОР №·01-09/Д|
+Courier New 24 b=0 i=0 -> LiberationMono-Regular.ttf units=55305 emu=4115469 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 24 b=0 i=0 -> LiberationMono-Regular.ttf units=61450 emu=4572744 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 24 b=0 i=0 -> LiberationMono-Regular.ttf units=70053 emu=5212928 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 24 b=0 i=0 -> LiberationMono-Regular.ttf units=27038 emu=2012007 |AVATAR To Ту fi ffl Wa|
+Courier New 24 b=1 i=0 -> LiberationMono-Bold.ttf units=8603 emu=640184 |Договор|
+Courier New 24 b=1 i=0 -> LiberationMono-Bold.ttf units=20893 emu=1554733 |ДОГОВОР №·01-09/Д|
+Courier New 24 b=1 i=0 -> LiberationMono-Bold.ttf units=55305 emu=4115469 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 24 b=1 i=0 -> LiberationMono-Bold.ttf units=61450 emu=4572744 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 24 b=1 i=0 -> LiberationMono-Bold.ttf units=70053 emu=5212928 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 24 b=1 i=0 -> LiberationMono-Bold.ttf units=27038 emu=2012007 |AVATAR To Ту fi ffl Wa|
+Courier New 24 b=0 i=1 -> LiberationMono-Italic.ttf units=8603 emu=640184 |Договор|
+Courier New 24 b=0 i=1 -> LiberationMono-Italic.ttf units=20893 emu=1554733 |ДОГОВОР №·01-09/Д|
+Courier New 24 b=0 i=1 -> LiberationMono-Italic.ttf units=55305 emu=4115469 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 24 b=0 i=1 -> LiberationMono-Italic.ttf units=61450 emu=4572744 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 24 b=0 i=1 -> LiberationMono-Italic.ttf units=70053 emu=5212928 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 24 b=0 i=1 -> LiberationMono-Italic.ttf units=27038 emu=2012007 |AVATAR To Ту fi ffl Wa|
+Courier New 24 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=8603 emu=640184 |Договор|
+Courier New 24 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=20893 emu=1554733 |ДОГОВОР №·01-09/Д|
+Courier New 24 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=55305 emu=4115469 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 24 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=61450 emu=4572744 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 24 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=70053 emu=5212928 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 24 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=27038 emu=2012007 |AVATAR To Ту fi ffl Wa|
+Courier New 26 b=0 i=0 -> LiberationMono-Regular.ttf units=8603 emu=693532 |Договор|
+Courier New 26 b=0 i=0 -> LiberationMono-Regular.ttf units=20893 emu=1684294 |ДОГОВОР №·01-09/Д|
+Courier New 26 b=0 i=0 -> LiberationMono-Regular.ttf units=55305 emu=4458425 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 26 b=0 i=0 -> LiberationMono-Regular.ttf units=61450 emu=4953806 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 26 b=0 i=0 -> LiberationMono-Regular.ttf units=70053 emu=5647339 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 26 b=0 i=0 -> LiberationMono-Regular.ttf units=27038 emu=2179674 |AVATAR To Ту fi ffl Wa|
+Courier New 26 b=1 i=0 -> LiberationMono-Bold.ttf units=8603 emu=693532 |Договор|
+Courier New 26 b=1 i=0 -> LiberationMono-Bold.ttf units=20893 emu=1684294 |ДОГОВОР №·01-09/Д|
+Courier New 26 b=1 i=0 -> LiberationMono-Bold.ttf units=55305 emu=4458425 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 26 b=1 i=0 -> LiberationMono-Bold.ttf units=61450 emu=4953806 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 26 b=1 i=0 -> LiberationMono-Bold.ttf units=70053 emu=5647339 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 26 b=1 i=0 -> LiberationMono-Bold.ttf units=27038 emu=2179674 |AVATAR To Ту fi ffl Wa|
+Courier New 26 b=0 i=1 -> LiberationMono-Italic.ttf units=8603 emu=693532 |Договор|
+Courier New 26 b=0 i=1 -> LiberationMono-Italic.ttf units=20893 emu=1684294 |ДОГОВОР №·01-09/Д|
+Courier New 26 b=0 i=1 -> LiberationMono-Italic.ttf units=55305 emu=4458425 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 26 b=0 i=1 -> LiberationMono-Italic.ttf units=61450 emu=4953806 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 26 b=0 i=1 -> LiberationMono-Italic.ttf units=70053 emu=5647339 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 26 b=0 i=1 -> LiberationMono-Italic.ttf units=27038 emu=2179674 |AVATAR To Ту fi ffl Wa|
+Courier New 26 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=8603 emu=693532 |Договор|
+Courier New 26 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=20893 emu=1684294 |ДОГОВОР №·01-09/Д|
+Courier New 26 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=55305 emu=4458425 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 26 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=61450 emu=4953806 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 26 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=70053 emu=5647339 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 26 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=27038 emu=2179674 |AVATAR To Ту fi ffl Wa|
+Courier New 28 b=0 i=0 -> LiberationMono-Regular.ttf units=8603 emu=746881 |Договор|
+Courier New 28 b=0 i=0 -> LiberationMono-Regular.ttf units=20893 emu=1813855 |ДОГОВОР №·01-09/Д|
+Courier New 28 b=0 i=0 -> LiberationMono-Regular.ttf units=55305 emu=4801381 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 28 b=0 i=0 -> LiberationMono-Regular.ttf units=61450 emu=5334868 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 28 b=0 i=0 -> LiberationMono-Regular.ttf units=70053 emu=6081749 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 28 b=0 i=0 -> LiberationMono-Regular.ttf units=27038 emu=2347341 |AVATAR To Ту fi ffl Wa|
+Courier New 28 b=1 i=0 -> LiberationMono-Bold.ttf units=8603 emu=746881 |Договор|
+Courier New 28 b=1 i=0 -> LiberationMono-Bold.ttf units=20893 emu=1813855 |ДОГОВОР №·01-09/Д|
+Courier New 28 b=1 i=0 -> LiberationMono-Bold.ttf units=55305 emu=4801381 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 28 b=1 i=0 -> LiberationMono-Bold.ttf units=61450 emu=5334868 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 28 b=1 i=0 -> LiberationMono-Bold.ttf units=70053 emu=6081749 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 28 b=1 i=0 -> LiberationMono-Bold.ttf units=27038 emu=2347341 |AVATAR To Ту fi ffl Wa|
+Courier New 28 b=0 i=1 -> LiberationMono-Italic.ttf units=8603 emu=746881 |Договор|
+Courier New 28 b=0 i=1 -> LiberationMono-Italic.ttf units=20893 emu=1813855 |ДОГОВОР №·01-09/Д|
+Courier New 28 b=0 i=1 -> LiberationMono-Italic.ttf units=55305 emu=4801381 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 28 b=0 i=1 -> LiberationMono-Italic.ttf units=61450 emu=5334868 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 28 b=0 i=1 -> LiberationMono-Italic.ttf units=70053 emu=6081749 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 28 b=0 i=1 -> LiberationMono-Italic.ttf units=27038 emu=2347341 |AVATAR To Ту fi ffl Wa|
+Courier New 28 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=8603 emu=746881 |Договор|
+Courier New 28 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=20893 emu=1813855 |ДОГОВОР №·01-09/Д|
+Courier New 28 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=55305 emu=4801381 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Courier New 28 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=61450 emu=5334868 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Courier New 28 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=70053 emu=6081749 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Courier New 28 b=1 i=1 -> LiberationMono-BoldItalic.ttf units=27038 emu=2347341 |AVATAR To Ту fi ffl Wa|
+Calibri 24 b=0 i=0 -> LiberationSans-Regular.ttf units=7778 emu=578792 |Договор|
+Calibri 24 b=0 i=0 -> LiberationSans-Regular.ttf units=20536 emu=1528167 |ДОГОВОР №·01-09/Д|
+Calibri 24 b=0 i=0 -> LiberationSans-Regular.ttf units=45784 emu=3406973 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 24 b=0 i=0 -> LiberationSans-Regular.ttf units=50335 emu=3745631 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 24 b=0 i=0 -> LiberationSans-Regular.ttf units=59591 emu=4434408 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 24 b=0 i=0 -> LiberationSans-Regular.ttf units=21393 emu=1591940 |AVATAR To Ту fi ffl Wa|
+Calibri 24 b=1 i=0 -> LiberationSans-Bold.ttf units=8575 emu=638100 |Договор|
+Calibri 24 b=1 i=0 -> LiberationSans-Bold.ttf units=20931 emu=1557560 |ДОГОВОР №·01-09/Д|
+Calibri 24 b=1 i=0 -> LiberationSans-Bold.ttf units=48811 emu=3632224 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 24 b=1 i=0 -> LiberationSans-Bold.ttf units=53059 emu=3948335 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 24 b=1 i=0 -> LiberationSans-Bold.ttf units=63988 emu=4761607 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 24 b=1 i=0 -> LiberationSans-Bold.ttf units=22526 emu=1676251 |AVATAR To Ту fi ffl Wa|
+Calibri 24 b=0 i=1 -> LiberationSans-Italic.ttf units=8077 emu=601042 |Договор|
+Calibri 24 b=0 i=1 -> LiberationSans-Italic.ttf units=20672 emu=1538287 |ДОГОВОР №·01-09/Д|
+Calibri 24 b=0 i=1 -> LiberationSans-Italic.ttf units=48713 emu=3624932 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 24 b=0 i=1 -> LiberationSans-Italic.ttf units=51679 emu=3845644 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 24 b=0 i=1 -> LiberationSans-Italic.ttf units=60854 emu=4528393 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 24 b=0 i=1 -> LiberationSans-Italic.ttf units=21393 emu=1591940 |AVATAR To Ту fi ffl Wa|
+Calibri 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=8813 emu=655811 |Договор|
+Calibri 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=21131 emu=1572443 |ДОГОВОР №·01-09/Д|
+Calibri 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=51971 emu=3867373 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=54577 emu=4061296 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=65404 emu=4866977 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 24 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=22526 emu=1676251 |AVATAR To Ту fi ffl Wa|
+Calibri 26 b=0 i=0 -> LiberationSans-Regular.ttf units=7778 emu=627025 |Договор|
+Calibri 26 b=0 i=0 -> LiberationSans-Regular.ttf units=20536 emu=1655514 |ДОГОВОР №·01-09/Д|
+Calibri 26 b=0 i=0 -> LiberationSans-Regular.ttf units=45784 emu=3690887 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 26 b=0 i=0 -> LiberationSans-Regular.ttf units=50335 emu=4057767 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 26 b=0 i=0 -> LiberationSans-Regular.ttf units=59591 emu=4803942 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 26 b=0 i=0 -> LiberationSans-Regular.ttf units=21393 emu=1724601 |AVATAR To Ту fi ffl Wa|
+Calibri 26 b=1 i=0 -> LiberationSans-Bold.ttf units=8575 emu=691275 |Договор|
+Calibri 26 b=1 i=0 -> LiberationSans-Bold.ttf units=20931 emu=1687357 |ДОГОВОР №·01-09/Д|
+Calibri 26 b=1 i=0 -> LiberationSans-Bold.ttf units=48811 emu=3934910 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 26 b=1 i=0 -> LiberationSans-Bold.ttf units=53059 emu=4277363 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 26 b=1 i=0 -> LiberationSans-Bold.ttf units=63988 emu=5158407 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 26 b=1 i=0 -> LiberationSans-Bold.ttf units=22526 emu=1815938 |AVATAR To Ту fi ffl Wa|
+Calibri 26 b=0 i=1 -> LiberationSans-Italic.ttf units=8077 emu=651129 |Договор|
+Calibri 26 b=0 i=1 -> LiberationSans-Italic.ttf units=20672 emu=1666478 |ДОГОВОР №·01-09/Д|
+Calibri 26 b=0 i=1 -> LiberationSans-Italic.ttf units=48713 emu=3927009 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 26 b=0 i=1 -> LiberationSans-Italic.ttf units=51679 emu=4166114 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 26 b=0 i=1 -> LiberationSans-Italic.ttf units=60854 emu=4905759 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 26 b=0 i=1 -> LiberationSans-Italic.ttf units=21393 emu=1724601 |AVATAR To Ту fi ffl Wa|
+Calibri 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=8813 emu=710462 |Договор|
+Calibri 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=21131 emu=1703480 |ДОГОВОР №·01-09/Д|
+Calibri 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=51971 emu=4189654 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=54577 emu=4399737 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=65404 emu=5272558 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 26 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=22526 emu=1815938 |AVATAR To Ту fi ffl Wa|
+Calibri 28 b=0 i=0 -> LiberationSans-Regular.ttf units=7778 emu=675258 |Договор|
+Calibri 28 b=0 i=0 -> LiberationSans-Regular.ttf units=20536 emu=1782861 |ДОГОВОР №·01-09/Д|
+Calibri 28 b=0 i=0 -> LiberationSans-Regular.ttf units=45784 emu=3974802 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 28 b=0 i=0 -> LiberationSans-Regular.ttf units=50335 emu=4369903 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 28 b=0 i=0 -> LiberationSans-Regular.ttf units=59591 emu=5173476 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 28 b=0 i=0 -> LiberationSans-Regular.ttf units=21393 emu=1857263 |AVATAR To Ту fi ffl Wa|
+Calibri 28 b=1 i=0 -> LiberationSans-Bold.ttf units=8575 emu=744450 |Договор|
+Calibri 28 b=1 i=0 -> LiberationSans-Bold.ttf units=20931 emu=1817154 |ДОГОВОР №·01-09/Д|
+Calibri 28 b=1 i=0 -> LiberationSans-Bold.ttf units=48811 emu=4237595 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 28 b=1 i=0 -> LiberationSans-Bold.ttf units=53059 emu=4606391 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 28 b=1 i=0 -> LiberationSans-Bold.ttf units=63988 emu=5555208 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 28 b=1 i=0 -> LiberationSans-Bold.ttf units=22526 emu=1955626 |AVATAR To Ту fi ffl Wa|
+Calibri 28 b=0 i=1 -> LiberationSans-Italic.ttf units=8077 emu=701216 |Договор|
+Calibri 28 b=0 i=1 -> LiberationSans-Italic.ttf units=20672 emu=1794668 |ДОГОВОР №·01-09/Д|
+Calibri 28 b=0 i=1 -> LiberationSans-Italic.ttf units=48713 emu=4229087 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 28 b=0 i=1 -> LiberationSans-Italic.ttf units=51679 emu=4486585 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 28 b=0 i=1 -> LiberationSans-Italic.ttf units=60854 emu=5283125 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 28 b=0 i=1 -> LiberationSans-Italic.ttf units=21393 emu=1857263 |AVATAR To Ту fi ffl Wa|
+Calibri 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=8813 emu=765112 |Договор|
+Calibri 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=21131 emu=1834517 |ДОГОВОР №·01-09/Д|
+Calibri 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=51971 emu=4511935 |3·500·000 (три миллиона пятьсот тысяч) рублей|
+Calibri 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=54577 emu=4738179 |«Цена» и „внутренние“ – тире — длинное § 5 (1,5 %)|
+Calibri 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=65404 emu=5678140 |Съешь же ещё этих мягких французских булок, да выпей чаю.|
+Calibri 28 b=1 i=1 -> LiberationSans-BoldItalic.ttf units=22526 emu=1955626 |AVATAR To Ту fi ffl Wa|

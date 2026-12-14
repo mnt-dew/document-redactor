@@ -1,0 +1,18 @@
+[package]
+name = "rdk-tool-check-arch"
+description = "проверка архитектурных правил: связи crates (план этапа 0, п. 2.1), forbid(unsafe_code), сеть только в rdk-ai"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Утилита разработчика, в поставку не входит (план этапа 0, S0-07; ADR-0004 п. 1).
+[[bin]]
+name = "check-arch"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

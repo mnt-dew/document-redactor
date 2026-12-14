@@ -1,0 +1,12 @@
+[package]
+name = "rdk-generator"
+description = "сборка изменяющих документов по шаблонам"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

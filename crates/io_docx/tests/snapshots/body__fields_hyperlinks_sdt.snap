@@ -1,0 +1,9 @@
+---
+source: crates/io_docx/tests/body.rs
+expression: dump(&i.source)
+---
+P0: «Стр. »<field Page «3»>« из »<field NumPages «7»>
+P1: «См. »«пункт 5»[b]
+P2: «сайт»[|link=http://example.com/?a=1&b=2]« файл якорь »«почта»[|link=mailto:a@example.com]« »«поле-ссылка»[|link=https://example.org/a]
+P3: «в sdt»
+P4: «смарт-sdt»

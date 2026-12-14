@@ -1,0 +1,12 @@
+---
+source: crates/io_docx/tests/tracked.rs
+expression: dump(&i.source)
+---
+P0: «А»
+P1: «Б»
+T2 grid=[Some(635000), Some(635000)]
+  row
+    cell span=1 vmerge=None
+      P3: «ряд»
+    cell span=1 vmerge=None
+      P4: «y»

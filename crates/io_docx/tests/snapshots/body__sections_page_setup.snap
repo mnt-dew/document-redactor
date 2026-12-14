@@ -1,0 +1,12 @@
+---
+source: crates/io_docx/tests/body.rs
+expression: dump(&i.source)
+---
+P0: «а»
+P1: «конец 1»
+P2: «б»
+P3: 
+P4: «в»
+SECTION first=0 7560310x10692130 Portrait margins=720090/360045/720090/1080135 hf=360045/254000 titlePg=true break=NextPage
+SECTION first=2 10692130x7560310 Landscape margins=720090/720090/720090/720090 hf=449580/449580 titlePg=false break=Continuous
+SECTION first=4 7560000x10692000 Portrait margins=720000/360000/720000/1080000 hf=360000/360000 titlePg=false break=OddPage

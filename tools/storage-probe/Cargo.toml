@@ -1,0 +1,18 @@
+[package]
+name = "rdk-tool-storage-probe"
+description = "прототип P-4 (RISK-4): блокировки, heartbeat и атомарная замена файлов на общей папке"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Утилита разработчика, в поставку не входит (план этапа 0, раздел 2: tools/).
+[[bin]]
+name = "storage-probe"
+path = "src/main.rs"
+
+[dependencies]
+rdk-storage = { path = "../../crates/storage", features = ["probe"] }
+
+[lints]
+workspace = true

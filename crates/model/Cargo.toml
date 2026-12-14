@@ -1,0 +1,39 @@
+[package]
+name = "rdk-model"
+description = "модель документа (дерево СЕ), сериализация .rdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Сериализация модели (document.json, meta.json, styles.json — ADR-0007).
+serde = { workspace = true }
+# UUID v4 для СЕ (MODEL-2, ADR-0006 п. 8). Та же версия уже есть в дереве через Tauri.
+uuid = { version = "=1.29.3", default-features = false, features = ["std", "v4"] }
+# Проверка нормальной формы NFC в validate() (ADR-0006 п. 7).
+unicode-normalization = { version = "=0.1.26", default-features = false, features = ["std"] }
+# Типы TypeScript для контракта «ядро ↔ интерфейс» (ADR-0003 п. 1): только под feature `ts`.
+ts-rs = { workspace = true, optional = true }
+# Безопасный ZIP-контейнер `container` (S1-07, ADR-0005). flate2 (miniz_oxide) — распаковщик
+# недоверенных записей при чтении и бэкенд zip при записи; zip — запись и перекрёстная сверка.
+thiserror = { workspace = true }
+# Канонический JSON `.rdk` (document.json, meta.json, styles.json — ADR-0007 п. 2–3, S1-08).
+serde_json = { workspace = true }
+# Имена вложений `assets/<sha256>.<ext>` (ADR-0007 п. 1). Та же версия уже есть в дереве.
+sha2 = { workspace = true }
+zip = { workspace = true }
+flate2 = { workspace = true }
+
+[features]
+# Derive `ts_rs::TS` для типов модели (ADR-0003 п. 1). Включает оболочка (`src-tauri`)
+# в тестах и под своей feature `ts`; в релизную сборку не попадает.
+ts = ["dep:ts-rs"]
+
+[dev-dependencies]
+# Свойства: случайное корректное дерево проходит validate(), испорченное — нет (S1-05).
+insta = { version = "=1.49.0", default-features = false }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

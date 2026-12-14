@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "families": [
+    {
+      "name": "PT Astra Serif",
+      "files": {
+        "regular": "PTAstraSerif-Regular.ttf",
+        "bold": "PTAstraSerif-Bold.ttf",
+        "italic": "PTAstraSerif-Italic.ttf",
+        "boldItalic": "PTAstraSerif-BoldItalic.ttf"
+      }
+    },
+    {
+      "name": "Liberation Sans",
+      "files": {
+        "regular": "LiberationSans-Regular.ttf",
+        "bold": "LiberationSans-Bold.ttf",
+        "italic": "LiberationSans-Italic.ttf",
+        "boldItalic": "LiberationSans-BoldItalic.ttf"
+      }
+    },
+    {
+      "name": "Liberation Mono",
+      "files": {
+        "regular": "LiberationMono-Regular.ttf",
+        "bold": "LiberationMono-Bold.ttf",
+        "italic": "LiberationMono-Italic.ttf",
+        "boldItalic": "LiberationMono-BoldItalic.ttf"
+      }
+    }
+  ],
+  "metricCompatible": {
+    "Times New Roman": "PT Astra Serif",
+    "Liberation Serif": "PT Astra Serif",
+    "Arial": "Liberation Sans",
+    "Courier New": "Liberation Mono"
+  },
+  "classHints": {
+    "Calibri": "sans",
+    "Cambria": "serif",
+    "Verdana": "sans",
+    "Tahoma": "sans",
+    "Segoe UI": "sans",
+    "Helvetica": "sans",
+    "PT Sans": "sans",
+    "PT Serif": "serif",
+    "PT Astra Sans": "sans",
+    "Georgia": "serif",
+    "Consolas": "mono",
+    "Lucida Console": "mono",
+    "PT Mono": "mono"
+  },
+  "fallbackByClass": {
+    "serif": "PT Astra Serif",
+    "sans": "Liberation Sans",
+    "mono": "Liberation Mono"
+  },
+  "defaultClass": "serif"
+}

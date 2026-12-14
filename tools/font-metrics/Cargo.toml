@@ -1,0 +1,23 @@
+[package]
+name = "rdk-tool-font-metrics"
+description = "прототип P-5 (RISK-5): сравнение ширин символов поставляемых шрифтов с Times New Roman / Arial / Courier New"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Утилита разработчика, в поставку не входит (план этапа 0, раздел 2: tools/).
+[[bin]]
+name = "font-metrics"
+path = "src/main.rs"
+
+[dependencies]
+# Чтение таблиц шрифта (cmap, hmtx, head). Та же версия, что приходит через rustybuzz в rdk-layout.
+ttf-parser = { version = "=0.25.1", default-features = false, features = ["std"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

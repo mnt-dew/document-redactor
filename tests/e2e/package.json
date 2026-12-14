@@ -1,0 +1,20 @@
+{
+  "name": "redakcia-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=24",
+    "pnpm": "12.29.0"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=180000 \"specs/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "6.0.3",
+    "webdriverio": "10.2.0"
+  }
+}

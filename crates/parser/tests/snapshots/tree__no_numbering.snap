@@ -1,0 +1,10 @@
+---
+source: crates/parser/tests/tree.rs
+expression: out(&b.src())
+---
+title
+  paragraph
+paragraph
+paragraph
+table 2×2
+paragraph

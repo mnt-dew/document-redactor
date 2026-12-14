@@ -1,0 +1,5 @@
+---
+source: crates/io_docx/tests/body.rs
+expression: dump(&i.source)
+---
+P0: «т»[f=Arial]

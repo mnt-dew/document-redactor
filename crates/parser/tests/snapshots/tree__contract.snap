@@ -1,0 +1,32 @@
+---
+source: crates/parser/tests/tree.rs
+expression: out(&contract())
+---
+title
+  paragraph
+header
+  paragraph
+preamble
+  paragraph
+  paragraph
+section 1 «Предмет Договора»
+  point 1.1 ¶1
+  point 1.2 ¶1
+section 2 «Цена и порядок расчетов»
+  point 2.1 ¶1
+  point 2.2 ¶1
+    subpoint а ¶1
+    subpoint б ¶2
+section 3 «Права и обязанности Сторон»
+  point 3.1 ¶1
+    subpoint 3.1.1 ¶1
+    subpoint 3.1.2 ¶1
+  point 3.2 ¶1
+section 4 «Адреса и реквизиты Сторон»
+  table 2×2
+signatures
+  paragraph
+  table 1×2
+appendix «Приложение № 1» ¶1
+  point 1 ¶1
+  point 2 ¶1

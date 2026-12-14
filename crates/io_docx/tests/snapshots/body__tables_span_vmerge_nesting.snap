@@ -1,0 +1,43 @@
+---
+source: crates/io_docx/tests/body.rs
+expression: dump(&i.source)
+---
+T0 grid=[Some(1270000), Some(1905000), Some(2540000), None]
+  row
+    cell span=2 vmerge=None
+      P1: «А»
+    cell span=1 vmerge=Some(Restart)
+      P2: «Б»
+  row
+    cell span=1 vmerge=None
+      P3: «В»
+    cell span=1 vmerge=None
+      P4: «Г»
+    cell span=1 vmerge=Some(Continue)
+      P5: 
+  row
+    cell span=2 vmerge=None
+      P6: «Д»
+    cell span=1 vmerge=None
+      P7: «Е»
+    cell span=1 vmerge=None
+      P8: «Ж лишняя»
+P9: «после»
+T10 grid=[Some(2540000)]
+  row
+    cell span=1 vmerge=None
+      P11: «ур5»
+      T12 grid=[Some(2540000)]
+        row
+          cell span=1 vmerge=None
+            P13: «ур4»
+            T14 grid=[Some(2540000)]
+              row
+                cell span=1 vmerge=None
+                  P15: «ур3»
+                  T16 grid=[Some(2540000)]
+                    row
+                      cell span=1 vmerge=None
+                        P17: «ур2»
+                        P18: «ур1»
+                        P19: «дно»

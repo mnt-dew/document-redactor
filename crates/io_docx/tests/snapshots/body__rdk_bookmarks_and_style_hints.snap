@@ -1,0 +1,10 @@
+---
+source: crates/io_docx/tests/body.rs
+expression: dump(&i.source)
+---
+P0 kind=Point id=0a1b2c3d-9999-4222-b333-444455556666 bookmarks=2: «две закладки»
+P1: «повтор uuid»
+P2 id=0a1b2c3d-1111-4222-8333-444455556667: «прежний формат»
+P3: «чужие и неверные»
+P4 style=sectionHeading kind=Section: «раздел»
+P5: «нет стиля»

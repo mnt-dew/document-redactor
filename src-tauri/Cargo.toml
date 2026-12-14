@@ -1,0 +1,68 @@
+[package]
+name = "redakcia-app"
+description = "Редакция — оболочка Tauri 2: команды ядра, разрешения, связывание с интерфейсом"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "redakcia"
+
+[lib]
+name = "redakcia_app"
+path = "src/lib.rs"
+
+[features]
+# Derive `ts_rs::TS` для типов контракта вне тестов (ADR-0003 п. 1). В тестах derive
+# включён всегда (через dev-dependencies), чтобы `cargo test` сверял сгенерированные типы.
+ts = ["dep:ts-rs", "rdk-layout/ts", "rdk-model/ts"]
+# Прототипы этапа 0 (S0-22–S0-24): команды `proto_layout_*`, `proto_export_pdf` и синтетический
+# корпус раскладки.
+# Включается только в `pnpm tauri dev` (ui/scripts/tauri.js); в релиз не попадает —
+# релизная сборка с этой feature падает с compile_error (src/lib.rs).
+proto = ["rdk-layout/corpus", "dep:rdk-io-pdf"]
+
+[[bin]]
+name = "redakcia"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "=2.8.0", features = [] }
+
+[dependencies]
+# Плагины fs/shell/http/process не подключаются (ADR-0003 п. 5, SHELL-1).
+# Фича `devtools` не включается: инструменты разработчика есть только в debug-сборке.
+tauri = { version = "=2.13.0", features = [] }
+# Версия ядра для строки состояния.
+rdk-model = { path = "../crates/model" }
+# Раскладка: `fontSetHash` для строки состояния, типы ответа прототипа P-1. Синтетический
+# корпус — только с feature `proto`.
+rdk-layout = { path = "../crates/layout" }
+# Экспорт раскладки в PDF (S0-24) — только для команды прототипа `proto_export_pdf`
+# (feature `proto`).
+rdk-io-pdf = { path = "../crates/io_pdf", optional = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+ts-rs = { workspace = true, optional = true }
+
+# Название и версия Windows (на Linux читаем /etc/os-release сами).
+[target.'cfg(windows)'.dependencies]
+os_info = { version = "3", default-features = false }
+
+[dev-dependencies]
+# Mock-среда Tauri (`tauri::test`) для проверки регистрации команд
+# (tests/commands_registered.rs). Только в тестах, в релиз не попадает.
+tauri = { version = "=2.13.0", features = ["test"] }
+serde_json = { workspace = true }
+# Разбор Cargo.toml в тесте конфигурации; crate уже есть в дереве зависимостей через tauri-utils.
+toml = { workspace = true }
+# Генерация и сверка типов TypeScript (src/contract.rs, ADR-0003 п. 2).
+ts-rs = { workspace = true }
+# Derive `TS` у типов раскладки в тестах (сверка контракта в `cargo test`).
+rdk-layout = { path = "../crates/layout", features = ["ts"] }
+# Derive `TS` у типов модели (CeNumber, DocumentCard…) в тестах.
+rdk-model = { path = "../crates/model", features = ["ts"] }
+
+[lints]
+workspace = true

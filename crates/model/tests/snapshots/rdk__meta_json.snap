@@ -1,0 +1,5 @@
+---
+source: crates/model/tests/rdk.rs
+expression: "get(\"meta.json\")"
+---
+{"formatVersion":1,"kind":"dogovor","number":"1","date":"2026-01-15","title":"Договор купли-продажи здания","place":"г. Москва","status":"draft"}
